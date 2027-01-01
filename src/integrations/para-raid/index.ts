@@ -14,7 +14,7 @@ import { ParaRaidClient } from "./client.ts";
 import { SessionCache } from "./sessions.ts";
 import { buildRaidCommand } from "./commands/raid.ts";
 import { startReceiver, type Receiver } from "./receiver.ts";
-import { createEventHandler } from "./events.ts";
+import { createEventHandler, type PendingReactions } from "./events.ts";
 import { relayMessage } from "./relay.ts";
 
 export interface ParaRaidModule {
@@ -34,8 +34,15 @@ export function buildParaRaidModule(env: Env): ParaRaidModule {
 }
 
 export function startParaRaidRuntime(mod: ParaRaidModule, client: Client, env: Env): { stop: () => void } {
+  const pendingReactions: PendingReactions = new Map(); // the relay adds, the event handler clears
   client.on(Events.MessageCreate, (message) => {
-    void relayMessage(message, { client, api: mod.client, sessions: mod.sessions, ownerId: env.DISCORD_OWNER_ID });
+    void relayMessage(message, {
+      client,
+      api: mod.client,
+      sessions: mod.sessions,
+      ownerId: env.DISCORD_OWNER_ID,
+      pendingReactions,
+    });
   });
 
   let receiver: Receiver | undefined;
@@ -48,6 +55,7 @@ export function startParaRaidRuntime(mod: ParaRaidModule, client: Client, env: E
         api: mod.client,
         sessions: mod.sessions,
         librarianChannelId: env.LIBRARIAN_CHANNEL_ID,
+        pendingReactions,
       }),
     });
     log.info("para-raid webhook receiver started", { port: receiver.port });

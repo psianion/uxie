@@ -4,11 +4,15 @@
 // "debug" level (lib/log.ts), so that's the closest equivalent: visible in logs, silent in
 // Discord.
 import { AttachmentBuilder, ChannelType, DiscordAPIError, RESTJSONErrorCodes, type Client } from "discord.js";
-import type { AnyThreadChannel } from "discord.js";
+import type { AnyThreadChannel, MessageReaction } from "discord.js";
 import type { ParaRaidClient, Session } from "./client.ts";
 import type { SessionCache } from "./sessions.ts";
 import type { ParaRaidEvent } from "./receiver.ts";
 import { log } from "../../lib/log.ts";
+
+// turn id → the ⏳ on the message that started it. In memory only: a turn still running across a
+// uxie restart keeps its ⏳.
+export type PendingReactions = Map<string, MessageReaction>;
 
 export interface EventDeps {
   client: Client;
@@ -17,6 +21,7 @@ export interface EventDeps {
   // U6: channel for nightly librarian session threads (LIBRARIAN_CHANNEL_ID). Absent = the
   // librarian feature is off and librarian:* events are logged + dropped.
   librarianChannelId?: string;
+  pendingReactions: PendingReactions;
 }
 
 // A7 reuses this exact wording for the relay's 503 mapping — one string, one source of truth.
@@ -36,9 +41,11 @@ async function handleEvent(evt: ParaRaidEvent, deps: EventDeps): Promise<void> {
       return;
     case "turn_replied":
       await handleTurnReplied(evt, deps);
+      await clearPending(evt, deps);
       return;
     case "turn_failed":
       await handleTurnFailed(evt, deps);
+      await clearPending(evt, deps);
       return;
     case "session_dead": {
       const reason = typeof evt.body.reason === "string" ? evt.body.reason : "unknown";
@@ -56,6 +63,14 @@ async function handleEvent(evt: ParaRaidEvent, deps: EventDeps): Promise<void> {
       log.info("para-raid event", { eventType: evt.eventType, sessionId: evt.sessionId });
       return;
   }
+}
+
+// After the post, so a delivery that fails and is retried keeps its ⏳ until the reply is there.
+async function clearPending(evt: ParaRaidEvent, deps: EventDeps): Promise<void> {
+  const turnId = String(evt.body.turn_id ?? "");
+  const reaction = deps.pendingReactions.get(turnId);
+  deps.pendingReactions.delete(turnId);
+  await reaction?.users.remove().catch(() => {}); // no argument = the bot's own reaction
 }
 
 // A1: send-turn.ts:107 does `reply ?? ""` — an empty/absent reply would 400 on Discord (empty
