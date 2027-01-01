@@ -82,11 +82,11 @@ async function handleTurnFailed(evt: ParaRaidEvent, deps: EventDeps): Promise<vo
   const threadId = await threadIdFor(evt, deps);
   if (!threadId) return;
   const error = typeof evt.body.error === "string" ? evt.body.error : "unknown error";
-  // A9: sessions/turn-runner.ts's Stop-timeout message is "Stop timeout after <ms>ms for
-  // session <id>" — that specific failure means the pane may still be working, not that the
-  // turn is lost, so it gets its own reassuring wording instead of a bare error dump.
-  const message = /stop timeout/i.test(error)
-    ? "turn exceeded the daemon's turn_timeout_ms; the pane may still finish — check /raid status or send another message"
+  // A9: sessions/turn-runner.ts's timeout message is "turn timeout after <ms>ms for session
+  // <id>". The daemon interrupts the turn but keeps the session, so it gets its own wording
+  // instead of a bare error dump.
+  const message = /turn timeout/i.test(error)
+    ? "turn ran past the daemon's turn_timeout_ms and was stopped — the session is still open, send another message to continue"
     : `turn failed: ${error}`;
   await postText(deps, threadId, evt.sessionId, message);
 }

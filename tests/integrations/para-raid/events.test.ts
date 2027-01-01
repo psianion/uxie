@@ -118,11 +118,11 @@ describe("turn_failed", () => {
     expect(r.thread.send).toHaveBeenCalledWith("turn failed: pane crashed");
   });
 
-  test("a Stop-timeout gets the reassuring wording instead of a bare error dump (A9)", async () => {
+  test("a turn timeout gets the reassuring wording instead of a bare error dump (A9)", async () => {
     const r = rig();
-    await r.handle(evt("turn_failed", { error: "Stop timeout after 600000ms for session s1" }));
+    await r.handle(evt("turn_failed", { error: "Error: turn timeout after 600000ms for session s1" }));
     const sent = r.thread.send.mock.calls[0]?.[0] as string;
-    expect(sent).toContain("pane may still finish");
+    expect(sent).toContain("session is still open");
     expect(sent).not.toContain("turn failed:");
   });
 
