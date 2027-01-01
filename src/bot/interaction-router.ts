@@ -165,10 +165,13 @@ async function handleButton(i: ButtonInteraction, ownerId: string, opts: RouterO
     await handler.handle(i, { log: scoped });
   } catch (err) {
     scoped.warn("component handler error", { err });
-    // Best-effort ack; swallow (e.g. a 10062 expired interaction) so nothing escapes.
-    await i
-      .reply({ content: "couldn't do that", flags: MessageFlags.Ephemeral })
-      .catch(() => {});
+    // Best-effort ack; swallow (e.g. a 10062 expired interaction) so nothing escapes. A handler
+    // that already deferred or replied needs a follow-up: a second reply would fail.
+    const payload = {
+      content: err instanceof ScryptError ? err.message : "couldn't do that",
+      flags: MessageFlags.Ephemeral,
+    } as const;
+    await (i.deferred || i.replied ? i.followUp(payload) : i.reply(payload)).catch(() => {});
   }
 }
 

@@ -4,28 +4,6 @@
 // z.unknown() so a server-side field addition there can't break a command that ignores them.
 import { z } from "zod";
 
-// === HYBRID SEARCH (GET /api/search/hybrid) ===
-
-export const HybridHit = z.object({
-  path: z.string(),
-  title: z.string(),
-  project: z.string().nullable(),
-  doc_type: z.string().nullable(),
-  description: z.string().nullable(),
-  excerpt: z.string(),
-  // RRF sum: each ranker contributes 1/(60+rank). > 1/61 ⇒ both rankers agree.
-  score: z.number(),
-  fts_rank: z.number().nullable(),
-  sem_rank: z.number().nullable(),
-});
-export type HybridHit = z.infer<typeof HybridHit>;
-
-export const HybridSearchResponse = z.object({
-  query: z.string(),
-  hits: z.array(HybridHit),
-});
-export type HybridSearchResponse = z.infer<typeof HybridSearchResponse>;
-
 // === JOURNAL (GET/POST/PATCH/DELETE /api/journal/... → day bundle) ===
 
 export const JournalEntryItem = z.object({
@@ -120,3 +98,33 @@ export const McpEnvelope = z.object({
 // create_note result — only the field uxie renders; the rest (sections, embed
 // stats) is ignored.
 export const CreateNoteResult = z.object({ note_path: z.string() });
+
+// search result. `note` is present only when nothing matches closely; the hits are then weak.
+export const SearchHit = z.object({
+  path: z.string(),
+  title: z.string(),
+  passage: z.string(),
+  project: z.string().nullable(),
+  doc_type: z.string().nullable(),
+});
+export type SearchHit = z.infer<typeof SearchHit>;
+
+export const SearchResult = z.object({ results: z.array(SearchHit), note: z.string().optional() });
+export type SearchResult = z.infer<typeof SearchResult>;
+
+// get_note result: one page of the body. `next_start_line` is present while there is more.
+export const NotePage = z.object({
+  path: z.string(),
+  frontmatter: z.object({ title: z.string().optional().catch(undefined) }),
+  body: z.string(),
+  lines: z.tuple([z.number(), z.number()]),
+  total_lines: z.number(),
+  next_start_line: z.number().optional(),
+});
+export type NotePage = z.infer<typeof NotePage>;
+
+// find_similar result. The server sends the path as the title, so only the path is kept.
+export const SimilarResult = z.object({
+  results: z.array(z.object({ path: z.string(), score: z.number(), snippet: z.string() })),
+});
+export type SimilarResult = z.infer<typeof SimilarResult>;

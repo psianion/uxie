@@ -384,38 +384,47 @@ describe("ScryptRestClient.journalEntry", () => {
   });
 });
 
-describe("ScryptRestClient.hybridSearch", () => {
-  const HIT = {
-    path: "projects/scrypt/spec/vault-sync.md",
-    title: "Vault Sync",
-    project: "scrypt",
-    doc_type: "spec",
-    description: null,
-    excerpt: "first chars",
-    score: 0.0325,
-    fts_rank: 1,
-    sem_rank: 2,
-  };
+describe("ScryptRestClient MCP reads", () => {
+  // Answers one tools/call with `payload` and records the tool name + arguments it was sent.
+  function tool(payload: unknown) {
+    const sent: any = {};
+    const restore = withFetch(async (_u, i) => {
+      Object.assign(sent, JSON.parse(String(i?.body)).params);
+      return mcpEnvelope(payload);
+    });
+    return { sent, restore };
+  }
 
-  test("GETs /api/search/hybrid with url-encoded q and limit, parses hits", async () => {
-    let url = "";
-    const restore = withFetch(async (u) => {
-      url = String(u);
-      return new Response(JSON.stringify({ query: "vault sync", hits: [HIT] }), { status: 200 });
+  test("search sends query + limit and keeps the 'nothing matches' note", async () => {
+    const hit = { path: "a.md", title: "A", passage: "p", project: null, doc_type: null };
+    const { sent, restore } = tool({ queries: ["q"], note: "Nothing matches closely.", results: [hit] });
+    try {
+      const res = await client().search("q", 5, "uxie-9");
+      expect(sent).toEqual({ name: "search", arguments: { query: "q", limit: 5 } });
+      expect(res).toEqual({ note: "Nothing matches closely.", results: [hit] });
+    } finally {
+      restore();
+    }
+  });
+
+  test("getNote pages by line and tolerates a non-text title", async () => {
+    const { sent, restore } = tool({
+      path: "a.md", frontmatter: { title: 2026 }, body: "b", lines: [3, 4], total_lines: 9, next_start_line: 5,
     });
     try {
-      const res = await client().hybridSearch("vault sync", { limit: 5, clientTag: "uxie-9" });
-      expect(url).toBe("http://scrypt:3000/api/search/hybrid?q=vault+sync&limit=5");
-      expect(res.hits[0]!.score).toBeCloseTo(0.0325);
+      const page = await client().getNote("a.md", 3, 100, "uxie-9");
+      expect(sent.arguments).toEqual({ path: "a.md", start_line: 3, max_chars: 100 });
+      expect(page.frontmatter.title).toBeUndefined();
+      expect(page.next_start_line).toBe(5);
     } finally {
       restore();
     }
   });
 
   test("unexpected response shape maps to ScryptError (never cast)", async () => {
-    const restore = withFetch(async () => new Response(JSON.stringify({ nope: true }), { status: 200 }));
+    const { restore } = tool({ nope: true });
     try {
-      await expect(client().hybridSearch("q")).rejects.toThrow("unexpected response shape");
+      await expect(client().search("q", 5, "uxie-9")).rejects.toThrow("unexpected response shape");
     } finally {
       restore();
     }

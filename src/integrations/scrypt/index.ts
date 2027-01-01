@@ -1,7 +1,7 @@
 // scrypt module entry. Builds the client from validated env and the command collection; the
 // boot path wires the command collection into the interaction-router. Commands: /ping (health
 // panel), /capture (MCP create_note → projects/_inbox), /journal (journal append), /search
-// (hybrid search + confidence gate), /brief (daily context), /archive-thread (thread transcript
+// (keyword + meaning search), /brief (daily context), /archive-thread (thread transcript
 // → vault note). Always on: SCRYPT_SERVER_URL +
 // SCRYPT_AUTH are required env, so there is no feature flag to check.
 import { hostname } from "node:os";
@@ -17,6 +17,7 @@ import { buildBriefCommand } from "./commands/brief.ts";
 import { buildArchiveThreadCommand } from "./commands/archive-thread.ts";
 import { buildPingComponentHandler } from "./ping/handler.ts";
 import { buildJournalComponentHandler } from "./journal/handler.ts";
+import { buildNoteComponentHandler } from "./notes/handler.ts";
 import type { Env } from "../../lib/env.ts";
 
 export interface ScryptModule {
@@ -53,6 +54,9 @@ export function buildScryptModule(env: Env): ScryptModule {
   // /journal read's prev/next day buttons (journal:day:<date>).
   const journalHandler = buildJournalComponentHandler(rest);
   components.set(journalHandler.namespace, journalHandler);
+  // Read / Similar notes buttons on /search results (note:read|similar:<line>:<path>).
+  const noteHandler = buildNoteComponentHandler(rest);
+  components.set(noteHandler.namespace, noteHandler);
 
   return {
     commands: buildCommandCollection(cmds),

@@ -56,8 +56,16 @@ export function fakeButton(over: Record<string, unknown> = {}): any {
     isChatInputCommand: () => false,
     isButton: () => true,
     update: mock(async (_: unknown) => {}),
-    deferUpdate: mock(async () => {}),
+    deferred: false,
+    replied: false,
+    deferUpdate: mock(async function (this: any) {
+      this.deferred = true;
+    }),
+    deferReply: mock(async function (this: any) {
+      this.deferred = true;
+    }),
     editReply: mock(async (_: unknown) => {}),
+    followUp: mock(async (_: unknown) => {}),
     reply: mock(async (_: unknown) => {}),
     client: { ws: { ping: 42 } },
     ...over,
