@@ -29,7 +29,7 @@ function fakeDeps(over: Partial<Record<keyof RelayDeps | "sendTurn" | "resolveBy
   sendTurn: ReturnType<typeof mock>;
   invalidate: ReturnType<typeof mock>;
 } {
-  const sendTurn = mock(async (_: { session_id: string; prompt: string }) => ({ status: 200, body: {} }));
+  const sendTurn = mock(async (_: { session_id: string; prompt: string }) => ({ status: 202, body: { turn_id: "t1" } }));
   const invalidate = mock((_: string) => {});
   const deps = {
     client: {} as never,
@@ -40,6 +40,7 @@ function fakeDeps(over: Partial<Record<keyof RelayDeps | "sendTurn" | "resolveBy
       invalidate,
     },
     ownerId: OWNER,
+    pendingReactions: new Map(),
   } as unknown as RelayDeps;
   return { deps, sendTurn, invalidate };
 }
@@ -63,7 +64,8 @@ describe("relayMessage — happy path", () => {
     expect(sendTurn).toHaveBeenCalledTimes(1);
     expect(sendTurn.mock.calls[0]?.[0]).toEqual({ session_id: "s1", prompt: "do the thing" });
     expect(msg.react).toHaveBeenCalledWith("⏳");
-    // Success: no failure reply, no ❌, pending reaction left in place.
+    // Success: no failure reply, no ❌, ⏳ stays and is remembered until the turn ends.
+    expect(deps.pendingReactions.has("t1")).toBe(true);
     expect(msg.reply).not.toHaveBeenCalled();
     expect(msg._removeUser).not.toHaveBeenCalled();
   });

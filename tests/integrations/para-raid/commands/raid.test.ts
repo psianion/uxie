@@ -65,7 +65,9 @@ describe("/raid open", () => {
       prompt: "fix the bug",
       bundle_name: undefined,
     });
-    expect(i._thread.send).toHaveBeenCalledWith("session launching — session_id `s1`");
+    expect(i._thread.send).toHaveBeenCalledWith(
+      "session launching — session_id `s1`\nprompt already sent:\n>>> fix the bug",
+    );
     expect(i.editReply).toHaveBeenCalledWith(`opened <#${i._thread.id}>`);
   });
 
@@ -88,6 +90,15 @@ describe("/raid open", () => {
     const created = i.channel.threads.create.mock.calls[0]?.[0] as { name: string };
     expect(created.name.length).toBeLessThanOrEqual(80);
     expect(created.name.endsWith("…")).toBe(true);
+  });
+
+  test("clips a prompt too long for one Discord message", async () => {
+    const i = fakeInteraction();
+    i.options.getString = (name: string) => (name === "prompt" ? "p".repeat(6000) : null);
+    await execute(i);
+    const sent = i._thread.send.mock.calls[0]?.[0] as string;
+    expect(sent.length).toBe(2000);
+    expect(sent.endsWith("…")).toBe(true);
   });
 
   test("refuses to run inside a thread (nested sessions)", async () => {

@@ -6,7 +6,7 @@
 import type { Client, Message, MessageReaction } from "discord.js";
 import type { ParaRaidClient } from "./client.ts";
 import type { SessionCache } from "./sessions.ts";
-import { PAUSED_HINT } from "./events.ts";
+import { PAUSED_HINT, type PendingReactions } from "./events.ts";
 import { log } from "../../lib/log.ts";
 
 export interface RelayDeps {
@@ -14,6 +14,7 @@ export interface RelayDeps {
   api: ParaRaidClient;
   sessions: SessionCache;
   ownerId: string;
+  pendingReactions: PendingReactions;
 }
 
 export async function relayMessage(message: Message, deps: RelayDeps): Promise<void> {
@@ -39,6 +40,8 @@ export async function relayMessage(message: Message, deps: RelayDeps): Promise<v
       await fail(message, pending, "session is no longer live — run /raid status or open a new one");
     } else if (res.status >= 400) {
       await fail(message, pending, `send_turn failed (${res.status})`);
+    } else if (pending && res.body.turn_id) {
+      deps.pendingReactions.set(res.body.turn_id, pending); // events.ts clears it when the turn ends
     }
   } catch (err) {
     log.error("para-raid relay failed", { err });

@@ -12,6 +12,7 @@ import type { ParaRaidClient } from "../client.ts";
 import type { SessionCache } from "../sessions.ts";
 
 const THREAD_NAME_MAX = 80;
+const MESSAGE_MAX = 2000; // Discord's message content limit
 
 export function buildRaidCommand(api: ParaRaidClient, sessions: SessionCache): LoadedCommand {
   return {
@@ -75,7 +76,10 @@ async function openRaid(i: ChatInputCommandInteraction, api: ParaRaidClient): Pr
     throw new ParaRaidError("raid_open_failed", `open_session failed (${res.status})`);
   }
 
-  await thread.send(`session ${res.body.status} — session_id \`${res.body.session_id}\``);
+  // Show the whole prompt: the thread name clips it, and without it the thread looks like it is
+  // still waiting for the first message.
+  const opening = `session ${res.body.status} — session_id \`${res.body.session_id}\`\nprompt already sent:\n>>> ${prompt}`;
+  await thread.send(opening.length > MESSAGE_MAX ? `${opening.slice(0, MESSAGE_MAX - 1)}…` : opening);
   await i.editReply(`opened <#${thread.id}>`);
 }
 

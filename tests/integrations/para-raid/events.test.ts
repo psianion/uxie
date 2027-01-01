@@ -57,6 +57,7 @@ function rig(over: {
       registerThread: mock(() => {}),
       liveThreadIds: async () => over.liveThreads ?? [THREAD_ID],
     },
+    pendingReactions: new Map(),
   } as unknown as EventDeps;
   return { deps, handle: createEventHandler(deps), thread, resumeSession, closeSession };
 }
@@ -118,11 +119,11 @@ describe("turn_failed", () => {
     expect(r.thread.send).toHaveBeenCalledWith("turn failed: pane crashed");
   });
 
-  test("a Stop-timeout gets the reassuring wording instead of a bare error dump (A9)", async () => {
+  test("a turn timeout gets the reassuring wording instead of a bare error dump (A9)", async () => {
     const r = rig();
-    await r.handle(evt("turn_failed", { error: "Stop timeout after 600000ms for session s1" }));
+    await r.handle(evt("turn_failed", { error: "Error: turn timeout after 600000ms for session s1" }));
     const sent = r.thread.send.mock.calls[0]?.[0] as string;
-    expect(sent).toContain("pane may still finish");
+    expect(sent).toContain("session is still open");
     expect(sent).not.toContain("turn failed:");
   });
 
@@ -130,6 +131,30 @@ describe("turn_failed", () => {
     const r = rig();
     await r.handle(evt("turn_failed", {}));
     expect(r.thread.send).toHaveBeenCalledWith("turn failed: unknown error");
+  });
+});
+
+describe("pending ⏳", () => {
+  for (const type of ["turn_replied", "turn_failed"]) {
+    test(`${type} clears the ⏳ of its own turn only`, async () => {
+      const r = rig();
+      const mine = { users: { remove: mock(async () => {}) } };
+      const other = { users: { remove: mock(async () => {}) } };
+      r.deps.pendingReactions.set("t1", mine as never).set("t2", other as never);
+      await r.handle(evt(type, { turn_id: "t1", reply: "done", error: "boom" }));
+      expect(mine.users.remove).toHaveBeenCalledTimes(1);
+      expect(other.users.remove).not.toHaveBeenCalled();
+      expect([...r.deps.pendingReactions.keys()]).toEqual(["t2"]);
+    });
+  }
+
+  test("a reply that fails to post keeps the ⏳ for the retry", async () => {
+    const r = rig({ channelFetch: async () => { throw new Error("discord down"); } });
+    const mine = { users: { remove: mock(async () => {}) } };
+    r.deps.pendingReactions.set("t1", mine as never);
+    await expect(r.handle(evt("turn_replied", { turn_id: "t1", reply: "done" }))).rejects.toThrow("discord down");
+    expect(mine.users.remove).not.toHaveBeenCalled();
+    expect(r.deps.pendingReactions.has("t1")).toBe(true);
   });
 });
 
@@ -344,6 +369,7 @@ describe("librarian sessions (U6 — adapter_ref is not a thread id)", () => {
       api: { closeSession },
       sessions,
       librarianChannelId: "channelId" in over ? over.channelId : LIB_CHANNEL_ID,
+      pendingReactions: new Map(),
     } as unknown as EventDeps;
     return { handle: createEventHandler(deps), sessions, create, createdThread, channelFetch, closeSession };
   }
