@@ -366,8 +366,6 @@ SCRYPT_AUTH                // bearer token, 32-byte hex
 
 // Optional (have defaults):
 UXIE_ENV                   // deployment label in /ping's Host row; default "local"
-ALLOW_SCRYPT_RESTART       // gate the /ping Restart Scrypt button; default false
-SCRYPT_RESTART_CMD         // fixed-argv restart command; default "docker compose restart scrypt"
 ```
 
 ### 17.2 Loading

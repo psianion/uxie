@@ -33,7 +33,6 @@ export function buildScryptModule(env: Env): ScryptModule {
   const pingOpts = {
     version: VERSION,
     scryptHost: new URL(env.SCRYPT_SERVER_URL).host,
-    allowRestart: env.ALLOW_SCRYPT_RESTART,
     // "<env label> · <machine hostname>" — tells you at a glance whether the responding
     // instance is local or the VPS (a token holds one live gateway connection at a time).
     host: `${env.UXIE_ENV} · ${hostname()}`,
@@ -48,15 +47,7 @@ export function buildScryptModule(env: Env): ScryptModule {
     buildArchiveThreadCommand(rest),
   ];
 
-  // Restart deps are wired ONLY when the capability is enabled; secrets are passed so any
-  // restart stderr surfaced to the owner is redacted of them.
-  const pingHandler = buildPingComponentHandler(
-    rest,
-    pingOpts,
-    env.ALLOW_SCRYPT_RESTART
-      ? { command: env.SCRYPT_RESTART_CMD, secrets: [env.SCRYPT_AUTH, env.DISCORD_BOT_TOKEN] }
-      : undefined,
-  );
+  const pingHandler = buildPingComponentHandler(rest, pingOpts);
   const components = new Collection<string, ComponentHandler>();
   components.set(pingHandler.namespace, pingHandler);
   // /journal read's prev/next day buttons (journal:day:<date>).

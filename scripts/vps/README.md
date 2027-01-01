@@ -64,13 +64,6 @@ policy already covers. `update-uxie` instead greps `docker logs uxie` for the
 one-line JSON `"msg":"uxie ready"` emitted by the `ClientReady` handler
 (`src/index.ts`), for up to 30s after restart.
 
-## ALLOW_SCRYPT_RESTART
-
-Kept at `0` in `/opt/secrets/uxie.env` in prod. Enabling it inside a
-container would require mounting `docker.sock` — root-equivalent host
-access. Scrypt already self-heals via its own restart policy + healthcheck,
-so uxie doesn't need the ability to restart it.
-
 ## GHCR PAT rotation
 
 Shared with scrypt — see `scrypt/scripts/vps/README.md` §GHCR PAT rotation

@@ -9,7 +9,7 @@ Contract source of truth: `docs/research/scrypt-contract.md` (verified against s
 ## Commands
 - **`/ping`** — Components-V2 health panel (`commands/ping.ts` + `ping/model.ts`): gateway latency,
   uptime, and Scrypt reachability. Buttons (`ping/handler.ts`, `ping:*`): Refresh / Retry /
-  Auto-retry / Details, plus an owner-only **Restart Scrypt** path when `ALLOW_SCRYPT_RESTART=1`.
+  Auto-retry / Details.
 - **`/capture <text>`** — files the text into the vault's unintegrated inbox
   (`projects/_inbox/other/<utc-stamp>-<slug>-<tag-hash>.md`) via the MCP `create_note` tool — the only write
   path that targets the `projects/` layout (`POST /api/ingest` routes to legacy folders and has no

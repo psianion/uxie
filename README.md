@@ -13,7 +13,7 @@ Bun + TypeScript + discord.js v14.
 - **Server management** — owner-only `/create-channel`, `/create-category`, and `/create-role`,
   including private-channel permission overwrites and role permission presets.
 - **Scrypt** — a `/ping` health panel (Components V2) with refresh / retry / auto-retry recovery
-  buttons and an **optional, owner-only** "Restart Scrypt" button (off by default). Connectivity
+  buttons. Connectivity
   up/down transitions are logged. _Capture/query (`/capture`, `/search`, …) is deferred pending
   Scrypt's ingestion rework — see `src/integrations/scrypt/README.md`._
 
@@ -48,8 +48,6 @@ in `src/config/guild.ts` (operator-edited snowflakes, validated loudly at boot; 
 | `SCRYPT_SERVER_URL` | yes | — | Scrypt REST base — see scheme rule below |
 | `SCRYPT_AUTH` | yes | — | Scrypt bearer token (secret) |
 | `UXIE_ENV` | no | `local` | Label shown in the `/ping` Host row (e.g. `local`, `vps`) |
-| `ALLOW_SCRYPT_RESTART` | no | `0` | Opt-in for the owner-only Restart Scrypt button |
-| `SCRYPT_RESTART_CMD` | no | `docker compose restart scrypt` | Fixed-argv restart command (no shell; leading binary allowlisted) |
 
 ### Scrypt URL scheme rule (security)
 
@@ -71,11 +69,9 @@ bun run start          # or: docker compose up uxie
 
 ## Security
 
-Privileged interactions (server commands, the restart button, onboarding approvals) are gated to
+Privileged interactions (server commands, onboarding approvals) are gated to
 the **owner** — and, for component clicks, to the **dev guild** — *before* any side effect.
-`src/lib/env.ts` is the sole reader of secrets; the Restart Scrypt path uses a no-shell,
-allowlisted `execFile` with a minimal child env (never the bot/Scrypt secrets), a confirm nonce,
-single-flight, and a cooldown.
+`src/lib/env.ts` is the sole reader of secrets.
 
 A standing security audit, threat model, remediation plan, and a `/security-check` pre-merge
 checklist skill are maintained under `docs/security/` and `.claude/skills/` (kept local; both

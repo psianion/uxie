@@ -22,8 +22,6 @@ export interface PingSystem {
 export interface PingModelOpts {
   version: string;
   scryptHost: string;
-  allowRestart: boolean;
-  restarting?: boolean;
   // Pre-formatted "label · hostname" of the box this instance runs on (e.g. "vps · prod-1").
   host: string;
 }
@@ -65,15 +63,6 @@ export function buildPingModel(probe: PingProbe, sys: PingSystem, opts: PingMode
     buttons.push({ id: "ping:retry", label: "Retry", emoji: "🔁", style: ButtonStyle.Primary });
     buttons.push({ id: "ping:autoretry", label: "Auto-retry", emoji: "⏳", style: ButtonStyle.Secondary });
     buttons.push({ id: "ping:details", label: "Details", emoji: "🩺", style: ButtonStyle.Secondary });
-    if (opts.allowRestart) {
-      buttons.push({
-        id: "ping:restart",
-        label: "Restart Scrypt",
-        emoji: "🔧",
-        style: ButtonStyle.Danger,
-        disabled: opts.restarting === true,
-      });
-    }
   }
 
   return {

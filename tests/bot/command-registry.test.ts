@@ -6,7 +6,6 @@ import type { Env } from "../../src/lib/env.ts";
 
 // Minimal hand-built Env. buildScryptModule constructs a ScryptRestClient + a ping component
 // handler from the URL — provide a valid-URL string so nothing throws at construction.
-// ALLOW_SCRYPT_RESTART:false keeps the restart deps unwired.
 const env = {
   DISCORD_BOT_TOKEN: "tok",
   DISCORD_APP_ID: "app",
@@ -14,8 +13,6 @@ const env = {
   DISCORD_OWNER_ID: "123",
   SCRYPT_SERVER_URL: "http://localhost:3777",
   SCRYPT_AUTH: "auth",
-  ALLOW_SCRYPT_RESTART: false,
-  SCRYPT_RESTART_CMD: "docker compose restart scrypt",
 } as Env;
 
 describe("buildCommandRegistry", () => {
