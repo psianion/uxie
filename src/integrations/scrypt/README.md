@@ -20,6 +20,8 @@ Contract source of truth: `docs/research/scrypt-contract.md` (verified against s
   Scrypt reports that nothing matches closely the hits are still listed, marked as weak. Each hit
   has a **Read** button; a note page has **Read on** and **Similar notes** (`notes/handler.ts`,
   `note:*`, using MCP `get_note` and `find_similar`).
+- **`/task add|list`** — scrypt tasks (`/api/tasks`). `list` shows open tasks by due date with a
+  **Done** button each (`tasks/handler.ts`, `task:done:<id>`).
 - **`/brief`** — `GET /api/daily-context` (canonical hyphen path): journal presence, recent
   notes, open threads. Plain markdown, deliberately simple.
 

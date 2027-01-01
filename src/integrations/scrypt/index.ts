@@ -15,9 +15,11 @@ import { buildJournalCommand } from "./commands/journal.ts";
 import { buildSearchCommand } from "./commands/search.ts";
 import { buildBriefCommand } from "./commands/brief.ts";
 import { buildArchiveThreadCommand } from "./commands/archive-thread.ts";
+import { buildTaskCommand } from "./commands/task.ts";
 import { buildPingComponentHandler } from "./ping/handler.ts";
 import { buildJournalComponentHandler } from "./journal/handler.ts";
 import { buildNoteComponentHandler } from "./notes/handler.ts";
+import { buildTaskComponentHandler } from "./tasks/handler.ts";
 import type { Env } from "../../lib/env.ts";
 
 export interface ScryptModule {
@@ -46,6 +48,7 @@ export function buildScryptModule(env: Env): ScryptModule {
     buildSearchCommand(rest),
     buildBriefCommand(rest),
     buildArchiveThreadCommand(rest),
+    buildTaskCommand(rest),
   ];
 
   const pingHandler = buildPingComponentHandler(rest, pingOpts);
@@ -57,6 +60,9 @@ export function buildScryptModule(env: Env): ScryptModule {
   // Read / Similar notes buttons on /search results (note:read|similar:<line>:<path>).
   const noteHandler = buildNoteComponentHandler(rest);
   components.set(noteHandler.namespace, noteHandler);
+  // Done buttons on /task list (task:done:<id>).
+  const taskHandler = buildTaskComponentHandler(rest);
+  components.set(taskHandler.namespace, taskHandler);
 
   return {
     commands: buildCommandCollection(cmds),

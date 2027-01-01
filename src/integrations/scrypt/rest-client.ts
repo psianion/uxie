@@ -27,6 +27,8 @@ import {
   NotePage,
   SearchResult,
   SimilarResult,
+  Task,
+  TaskList,
 } from "./schemas.ts";
 
 export type HealthReason = "unreachable" | "auth" | "server" | "timeout";
@@ -192,6 +194,40 @@ export class ScryptRestClient {
       clientTag,
     });
     return this.parse(JournalDayBundle, data);
+  }
+
+  /** Tasks that are not finished yet (open or in progress). */
+  async openTasks(): Promise<Task[]> {
+    const lists = await Promise.all(
+      ["open", "in_progress"].map((status) =>
+        this.json(`/api/tasks/list?status=${status}`, { method: "GET", timeoutMs: WRITE_TIMEOUT_MS }),
+      ),
+    );
+    return lists.flatMap((l) => this.parse(TaskList, l).tasks);
+  }
+
+  async createTask(title: string, due: string | null, clientTag: string): Promise<Task> {
+    const data = await this.json("/api/tasks", {
+      method: "POST",
+      timeoutMs: WRITE_TIMEOUT_MS,
+      clientTag,
+      // type is required by scrypt; the specific ones describe agent work (PLAN, BUILD, ...).
+      body: JSON.stringify({
+        title,
+        type: "CUSTOM",
+        client_tag: clientTag,
+        ...(due ? { due_date: due } : {}),
+      }),
+    });
+    return this.parse(Task, data);
+  }
+
+  async closeTask(id: number): Promise<void> {
+    await this.json(`/api/tasks/${id}`, {
+      method: "PATCH",
+      timeoutMs: WRITE_TIMEOUT_MS,
+      body: JSON.stringify({ status: "closed" }),
+    });
   }
 
   /** Today's journal presence + recent notes + open threads (drives /brief). */

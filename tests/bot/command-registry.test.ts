@@ -44,6 +44,7 @@ describe("buildCommandRegistry", () => {
       "purge",
       "search",
       "sup",
+      "task",
     ]);
   });
 

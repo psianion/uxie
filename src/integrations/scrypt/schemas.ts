@@ -40,6 +40,18 @@ export type JournalDayBundle = z.infer<typeof JournalDayBundle>;
 export const JournalCalendar = z.array(z.object({ date: z.string(), count: z.number() }));
 export type JournalCalendar = z.infer<typeof JournalCalendar>;
 
+// === TASKS (/api/tasks; statuses: open, in_progress, closed) ===
+
+export const Task = z.object({
+  id: z.number(),
+  title: z.string(),
+  status: z.string(),
+  due_date: z.string().nullable(), // YYYY-MM-DD
+});
+export type Task = z.infer<typeof Task>;
+
+export const TaskList = z.object({ tasks: z.array(Task) });
+
 // === DAILY CONTEXT (GET /api/daily-context) ===
 
 export const DailyNote = z.object({
