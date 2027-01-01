@@ -1,6 +1,6 @@
 // Zod schemas for the Scrypt v2 contract (docs/research/scrypt-contract.md, verified against
 // scrypt main). Every response is zod-parsed, never cast. Fields uxie actually renders are
-// strict; arrays we never look inside (tasks_due, related, active_memories, tag_cloud) stay
+// strict; arrays we never look inside (open_threads, active_memories, tag_cloud) stay
 // z.unknown() so a server-side field addition there can't break a command that ignores them.
 import { z } from "zod";
 
@@ -58,7 +58,6 @@ export const DailyNote = z.object({
   path: z.string(),
   // Server passes frontmatter.title through unchecked (daily-context.ts) — a note with a
   // non-string YAML title (e.g. `title: 2026`) must degrade, not fail the whole /brief parse.
-  // Mirrors OpenThread.title below.
   title: z.string().catch("(untitled)"),
   modified: z.string(),
   // tags are an unchecked frontmatter passthrough and /brief never renders them: a malformed
@@ -67,15 +66,9 @@ export const DailyNote = z.object({
   snippet: z.string(),
 });
 
-export const OpenThread = z.object({
-  slug: z.string(),
-  // Server passes frontmatter.title through unchecked — a title-less thread note must
-  // degrade to a placeholder, not fail the whole /brief parse.
-  title: z.string().catch("(untitled)"),
-  status: z.enum(["open", "in-progress", "blocked"]),
-  priority: z.number(),
-  path: z.string(),
-});
+// GET /api/notes?folder=… row; only what /brief renders.
+export const NoteMeta = z.object({ path: z.string(), title: z.string().catch("(untitled)") });
+export type NoteMeta = z.infer<typeof NoteMeta>;
 
 export const DailyContextResponse = z.object({
   generated_at: z.string(),
@@ -84,7 +77,7 @@ export const DailyContextResponse = z.object({
     journal: z.object({ path: z.string(), content: z.string(), exists: z.boolean() }),
   }),
   recent_notes: z.array(DailyNote),
-  open_threads: z.array(OpenThread),
+  open_threads: z.array(z.unknown()),
   active_memories: z.array(z.unknown()),
   tag_cloud: z.array(z.unknown()),
 });

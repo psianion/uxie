@@ -22,8 +22,8 @@ Contract source of truth: `docs/research/scrypt-contract.md` (verified against s
   `note:*`, using MCP `get_note` and `find_similar`).
 - **`/task add|list`** — scrypt tasks (`/api/tasks`). `list` shows open tasks by due date with a
   **Done** button each (`tasks/handler.ts`, `task:done:<id>`).
-- **`/brief`** — `GET /api/daily-context` (canonical hyphen path): journal presence, recent
-  notes, open threads. Plain markdown, deliberately simple.
+- **`/brief`** — journal presence and recent notes (`GET /api/daily-context`), tasks due or overdue,
+  and captures still in `projects/_inbox`. Plain markdown, deliberately simple.
 
 ## Client (`rest-client.ts`)
 - `health()` — 500 ms `GET /api/health` probe that degrades-don't-crash (returns

@@ -17,13 +17,14 @@ import {
   ScryptBadRequestError,
   ScryptTimeoutError,
 } from "../../lib/errors.ts";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   CreateNoteResult,
   DailyContextResponse,
   JournalCalendar,
   JournalDayBundle,
   McpEnvelope,
+  NoteMeta,
   NotePage,
   SearchResult,
   SimilarResult,
@@ -41,6 +42,9 @@ export interface HealthResult {
 // Writes + /brief run after the router's deferReply, so they get the same 5s budget as the
 // para-raid client (loopback-or-LAN scrypt: slower than 5s means wedged, not slow network).
 const WRITE_TIMEOUT_MS = 5000;
+
+// Reserved project for captures nobody has filed yet.
+export const INBOX = "projects/_inbox";
 
 // Capture slug: UTC date-time stamp + slugified title + a short hash of the client tag. The
 // hash keeps every capture on its own path: create_note is create-or-replace, so two captures
@@ -98,7 +102,7 @@ export class ScryptRestClient {
    */
   async createNote(input: { title: string; content: string; clientTag: string }): Promise<{ path: string }> {
     const slug = captureSlug(input.title, input.clientTag);
-    const path = `projects/_inbox/other/${slug}.md`;
+    const path = `${INBOX}/other/${slug}.md`;
     const content = [
       "---",
       `title: ${JSON.stringify(input.title)}`,
@@ -230,7 +234,15 @@ export class ScryptRestClient {
     });
   }
 
-  /** Today's journal presence + recent notes + open threads (drives /brief). */
+  /** Captures still waiting to be filed, newest first (their names start with a UTC stamp). */
+  async inbox(): Promise<NoteMeta[]> {
+    const data = await this.json(`/api/notes?folder=${INBOX}`, { method: "GET", timeoutMs: WRITE_TIMEOUT_MS });
+    return this.parse(z.array(NoteMeta), data)
+      .filter((n) => !n.path.endsWith("/_index.md"))
+      .sort((a, b) => b.path.localeCompare(a.path));
+  }
+
+  /** Today's journal presence + notes changed in the last 24 h. */
   async dailyContext(clientTag?: string): Promise<DailyContextResponse> {
     const data = await this.json("/api/daily-context", {
       method: "GET",
