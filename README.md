@@ -13,9 +13,9 @@ Bun + TypeScript + discord.js v14.
 - **Server management** — owner-only `/create-channel`, `/create-category`, and `/create-role`,
   including private-channel permission overwrites and role permission presets.
 - **Scrypt** — a `/ping` health panel (Components V2) with refresh / retry / auto-retry recovery
-  buttons. Connectivity
-  up/down transitions are logged. _Capture/query (`/capture`, `/search`, …) is deferred pending
-  Scrypt's ingestion rework — see `src/integrations/scrypt/README.md`._
+  buttons, and the vault from Discord: `/capture`, **Save to Scrypt** on any message, `/journal`,
+  `/search` with readable notes, `/task` and `/brief`. Connectivity up/down transitions are logged.
+  See `src/integrations/scrypt/README.md`.
 
 Each module documents itself in `src/integrations/<module>/README.md`.
 
@@ -66,6 +66,8 @@ bun test
 bun run deploy         # register slash commands to the dev guild
 bun run start          # or: docker compose up uxie
 ```
+
+On Windows, `scripts/windows/install.ps1` runs the bot from a logon task instead of `bun run start`.
 
 ## Security
 

@@ -44,7 +44,8 @@ Contract source of truth: `docs/research/scrypt-contract.md` (verified against s
 
 ## Files
 - `index.ts` — module factory (`buildScryptModule`)
-- `commands/` — `ping.ts`, `capture.ts`, `journal.ts`, `search.ts`, `brief.ts`
+- `commands/` — one file per command
+- `notes/`, `tasks/`, `journal/` — panels and button handlers (`note:*`, `task:*`, `journal:*`)
 - `ping/model.ts` — pure probe → `StatusModel` mapping; `ping/handler.ts` — `ping:*` buttons
-- `rest-client.ts` — `ScryptRestClient` (health + capture/journal/search/daily-context)
+- `rest-client.ts` — `ScryptRestClient` (every Scrypt call)
 - `schemas.ts` — zod schemas for the v2 contract responses
