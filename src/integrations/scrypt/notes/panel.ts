@@ -10,10 +10,10 @@ import {
   TextDisplayBuilder,
 } from "discord.js";
 import { ACCENT, type Health } from "../../../lib/ui/status-container.ts";
-import type { NotePage } from "../schemas.ts";
+import type { NoteBody } from "../schemas.ts";
 
 // Discord allows 4000 characters of text per message; the rest is the header and footer.
-export const PAGE_CHARS = 3000;
+const PAGE_CHARS = 3000;
 const CUSTOM_ID_MAX = 100;
 const EXCERPT_MAX = 240;
 
@@ -32,11 +32,45 @@ export interface NoteList {
   footer: string;
 }
 
-// Button id for reading a note from a line, or listing notes similar to it. Null when the path
-// is too long to fit in an id; the note is then shown without that button.
-export function noteButtonId(action: "read" | "similar", path: string, line = 0): string | null {
-  const id = `note:${action}:${line}:${path}`;
+// Button id for reading a page of a note, or listing notes similar to it. Ids are short, so the
+// parts every vault note shares (projects/….md) are left out; any other path is kept whole behind
+// a "/". Null when the path still does not fit; the note is then shown without that button.
+export function noteButtonId(action: "read" | "similar", path: string, page = 0): string | null {
+  const short = /^projects\/(.+)\.md$/.exec(path)?.[1] ?? `/${path}`;
+  const id = `note:${action}:${page}:${short}`;
   return id.length <= CUSTOM_ID_MAX ? id : null;
+}
+
+export function parseNoteButtonId(id: string): { action: string; page: number; path: string } {
+  const [, action = "", page = "0", ...rest] = id.split(":");
+  const short = rest.join(":");
+  const path = short.startsWith("/") ? short.slice(1) : `projects/${short}.md`;
+  return { action, page: Number(page), path };
+}
+
+// Splits a note into pages of whole lines. A line too long for that is broken up, and a code block
+// that crosses a page is closed and opened again, so no text is lost and each page reads alone.
+export function paginate(body: string): string[] {
+  const lines = body
+    .replace(/^\s*\n|\s+$/g, "")
+    .split("\n")
+    .flatMap((l) => (l.length <= PAGE_CHARS / 2 ? [l] : l.match(/.{1,1500}(?:\s|$)|.{1,1500}/gsu)!));
+  const pages: string[] = [];
+  let page: string[] = [];
+  let size = 0;
+  let fence = ""; // the opening line of the code block we are inside, if any
+  for (const line of lines) {
+    if (page.length > 0 && size + line.length > PAGE_CHARS) {
+      pages.push(page.join("\n") + (fence ? "\n```" : ""));
+      page = fence ? [fence] : [];
+      size = fence.length;
+    }
+    page.push(line);
+    size += line.length + 1;
+    if (/^\s*```[^`]*$/.test(line)) fence = fence ? "" : line.trim();
+  }
+  pages.push(page.join("\n") + (fence ? "\n```" : ""));
+  return pages;
 }
 
 // One line of a passage, starting near the first query word it contains.
@@ -80,30 +114,25 @@ export function noteListContainer(list: NoteList): ContainerBuilder {
   return container.addSeparatorComponents(divider()).addTextDisplayComponents(text(`-# ${list.footer}`));
 }
 
-export function notePageContainer(page: NotePage): ContainerBuilder {
-  let body = page.body.trim() || "(empty)";
-  // A page can end inside a code block; close it so the footer is not swallowed.
-  if ((body.match(/```/g)?.length ?? 0) % 2 === 1) body += "\n```";
-
-  const [first, last] = page.lines;
+export function notePageContainer(note: NoteBody, wanted: number): ContainerBuilder {
+  const pages = paginate(note.body);
+  // The note may have become shorter since the button was made.
+  const at = Math.min(wanted, pages.length - 1);
+  const cutOff = note.truncated ? " · only the first 200,000 characters" : "";
   const container = new ContainerBuilder()
     .setAccentColor(ACCENT.ok)
-    .addTextDisplayComponents(text(`### ${(page.frontmatter.title ?? page.path).slice(0, 200)}`))
+    .addTextDisplayComponents(text(`### ${(note.frontmatter.title ?? note.path).slice(0, 200)}`))
     .addSeparatorComponents(divider())
-    .addTextDisplayComponents(text(body))
+    .addTextDisplayComponents(text(pages[at] || "(empty)"))
     .addSeparatorComponents(divider())
-    .addTextDisplayComponents(
-      text(`-# lines ${first + 1}–${last + 1} of ${page.total_lines} · ${page.path}`),
-    );
+    .addTextDisplayComponents(text(`-# page ${at + 1} of ${pages.length}${cutOff} · ${note.path}`));
 
   const buttons: ButtonBuilder[] = [];
   const add = (id: string | null, label: string) => {
     if (id) buttons.push(new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(ButtonStyle.Secondary));
   };
-  if (page.next_start_line !== undefined) {
-    add(noteButtonId("read", page.path, page.next_start_line), "Read on");
-  }
-  add(noteButtonId("similar", page.path), "Similar notes");
+  if (at + 1 < pages.length) add(noteButtonId("read", note.path, at + 1), "Read on");
+  add(noteButtonId("similar", note.path), "Similar notes");
   if (buttons.length > 0) {
     container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons));
   }

@@ -249,7 +249,7 @@ The commands and the calls behind them are described in `src/integrations/scrypt
 kept current with the code.
 
 - **Writes:** captures through MCP `create_note`, always into `projects/_inbox`; journal entries and
-  tasks through REST. Every write carries the deterministic `client_tag`.
+  tasks through REST. Captures and new tasks carry the deterministic `client_tag`.
 - **Reads:** MCP `search`, `get_note` and `find_similar`; REST for the journal, tasks, inbox and
   `/api/daily-context`. Reads never mutate.
 - **Auth:** `Authorization: Bearer ${SCRYPT_AUTH}` on every call. The URL must be `https://`, or

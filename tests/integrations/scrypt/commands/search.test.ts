@@ -38,7 +38,7 @@ describe("/search", () => {
     expect(json).toContain("1 hit");
     expect(json).toContain("Vault Sync Design");
     expect(json).toContain("how the vault syncs between machines");
-    expect(json).toContain("note:read:0:projects/scrypt/spec/vault-sync.md");
+    expect(json).toContain("note:read:0:scrypt/spec/vault-sync");
   });
 
   test("weak matches are shown, marked as weak", async () => {

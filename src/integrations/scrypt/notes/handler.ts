@@ -5,7 +5,7 @@ import { MessageFlags } from "discord.js";
 import type { ComponentHandler } from "../../../bot/interaction-router.ts";
 import { makeClientTag } from "../../../lib/client-tag.ts";
 import type { ScryptRestClient } from "../rest-client.ts";
-import { excerpt, noteListContainer, notePageContainer, PAGE_CHARS } from "./panel.ts";
+import { excerpt, noteListContainer, notePageContainer, parseNoteButtonId } from "./panel.ts";
 
 const SIMILAR_LIMIT = 5;
 
@@ -16,15 +16,14 @@ export function buildNoteComponentHandler(rest: ScryptRestClient): ComponentHand
   return {
     namespace: "note",
     async handle(i) {
-      const [, action, line, ...parts] = i.customId.split(":");
-      const path = parts.join(":");
+      const { action, page, path } = parseNoteButtonId(i.customId);
       await i.deferReply({ flags: MessageFlags.Ephemeral });
 
       if (action === "read") {
-        const page = await rest.getNote(path, Number(line), PAGE_CHARS, makeClientTag(i));
+        const note = await rest.getNote(path, makeClientTag(i));
         await i.editReply({
           flags: MessageFlags.IsComponentsV2,
-          components: [notePageContainer(page)],
+          components: [notePageContainer(note, page)],
         });
         return;
       }

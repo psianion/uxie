@@ -59,7 +59,7 @@ export function buildScryptModule(env: Env): ScryptModule {
   // /journal read's prev/next day buttons (journal:day:<date>).
   const journalHandler = buildJournalComponentHandler(rest);
   components.set(journalHandler.namespace, journalHandler);
-  // Read / Similar notes buttons on /search results (note:read|similar:<line>:<path>).
+  // Read / Similar notes buttons on /search results (note:read|similar:<page>:<path>).
   const noteHandler = buildNoteComponentHandler(rest);
   components.set(noteHandler.namespace, noteHandler);
   // Done buttons on /task list (task:done:<id>).

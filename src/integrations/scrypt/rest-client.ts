@@ -25,7 +25,7 @@ import {
   JournalDayBundle,
   McpEnvelope,
   NoteMeta,
-  NotePage,
+  NoteBody,
   SearchResult,
   SimilarResult,
   Task,
@@ -127,10 +127,9 @@ export class ScryptRestClient {
     return this.parse(SearchResult, await this.mcp("search", { query, limit }, clientTag));
   }
 
-  /** One page of a note's body, whole lines from `startLine` up to `maxChars`. */
-  async getNote(path: string, startLine: number, maxChars: number, clientTag: string): Promise<NotePage> {
-    const args = { path, start_line: startLine, max_chars: maxChars };
-    return this.parse(NotePage, await this.mcp("get_note", args, clientTag));
+  /** A whole note, up to the most scrypt returns in one call (200,000 characters). */
+  async getNote(path: string, clientTag: string): Promise<NoteBody> {
+    return this.parse(NoteBody, await this.mcp("get_note", { path, max_chars: 200_000 }, clientTag));
   }
 
   async findSimilar(path: string, limit: number, clientTag: string): Promise<SimilarResult> {

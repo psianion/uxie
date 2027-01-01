@@ -117,16 +117,14 @@ export type SearchHit = z.infer<typeof SearchHit>;
 export const SearchResult = z.object({ results: z.array(SearchHit), note: z.string().optional() });
 export type SearchResult = z.infer<typeof SearchResult>;
 
-// get_note result: one page of the body. `next_start_line` is present while there is more.
-export const NotePage = z.object({
+// get_note result. `truncated`: the note is longer than the most scrypt returns in one call.
+export const NoteBody = z.object({
   path: z.string(),
   frontmatter: z.object({ title: z.string().optional().catch(undefined) }),
   body: z.string(),
-  lines: z.tuple([z.number(), z.number()]),
-  total_lines: z.number(),
-  next_start_line: z.number().optional(),
+  truncated: z.boolean(),
 });
-export type NotePage = z.infer<typeof NotePage>;
+export type NoteBody = z.infer<typeof NoteBody>;
 
 // find_similar result. The server sends the path as the title, so only the path is kept.
 export const SimilarResult = z.object({
