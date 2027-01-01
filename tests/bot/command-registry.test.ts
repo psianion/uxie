@@ -71,20 +71,22 @@ describe("buildMessageCommandRegistry", () => {
   } as Env;
   const triageCfg = { triageChannelId: "111111111111111111", triageBundle: "scrypt" };
 
-  test("empty when para-raid is off (triage rides the para-raid module)", () => {
-    const reg = buildMessageCommandRegistry(env, undefined, triageCfg);
-    expect(reg.size).toBe(0);
+  const scrypt = buildScryptModule(env);
+
+  test("only Save to Scrypt when para-raid is off (triage rides the para-raid module)", () => {
+    const reg = buildMessageCommandRegistry(env, scrypt, undefined, triageCfg);
+    expect([...reg.keys()]).toEqual(["Save to Scrypt"]);
   });
 
-  test("empty when no triage channel is configured", () => {
+  test("only Save to Scrypt when no triage channel is configured", () => {
     const paraRaid = buildParaRaidModule(paraRaidEnv);
-    const reg = buildMessageCommandRegistry(paraRaidEnv, paraRaid, { triageChannelId: "", triageBundle: "" });
-    expect(reg.size).toBe(0);
+    const reg = buildMessageCommandRegistry(paraRaidEnv, scrypt, paraRaid, { triageChannelId: "", triageBundle: "" });
+    expect([...reg.keys()]).toEqual(["Save to Scrypt"]);
   });
 
-  test("contains exactly Triage when para-raid + triage channel are set", () => {
+  test("adds Triage when para-raid + triage channel are set", () => {
     const paraRaid = buildParaRaidModule(paraRaidEnv);
-    const reg = buildMessageCommandRegistry(paraRaidEnv, paraRaid, triageCfg);
-    expect([...reg.keys()]).toEqual(["Triage"]);
+    const reg = buildMessageCommandRegistry(paraRaidEnv, scrypt, paraRaid, triageCfg);
+    expect([...reg.keys()]).toEqual(["Save to Scrypt", "Triage"]);
   });
 });

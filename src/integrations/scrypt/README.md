@@ -14,6 +14,8 @@ Contract source of truth: `docs/research/scrypt-contract.md` (verified against s
   (`projects/_inbox/other/<utc-stamp>-<slug>-<tag-hash>.md`) via the MCP `create_note` tool — the only write
   path that targets the `projects/` layout (`POST /api/ingest` routes to legacy folders and has no
   idempotency). Retry-safe: `client_tag` = deterministic interaction tag, deduped server-side.
+- **Save to Scrypt** (right-click a message → Apps) — files the message, its links and a link back to
+  it into the same inbox. Attachments are saved as links, which Discord expires.
 - **`/journal <text>`** — appends an entry to today's (UTC) journal day file via
   `POST /api/journal/<date>/entries` (kind:journal was removed from `/api/ingest`).
 - **`/search <query>`** — MCP `search` (keyword + meaning), one matching passage per note. When

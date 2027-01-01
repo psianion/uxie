@@ -60,9 +60,8 @@ const client = createDiscordClient(relayEnabled || journalMirrorOn);
 const scrypt = buildScryptModule(env);
 const paraRaid = relayEnabled ? buildParaRaidModule(env) : undefined;
 const allCommands = buildCommandRegistry(env, scrypt, paraRaid);
-// Message context-menu commands (triage) — empty Collection when para-raid is off or no
-// triage channel is configured, so the router path is inert rather than conditional.
-const messageCommands = buildMessageCommandRegistry(env, paraRaid);
+// Message context-menu commands: Save to Scrypt, plus Triage when para-raid and its channel are set.
+const messageCommands = buildMessageCommandRegistry(env, scrypt, paraRaid);
 // Registers GuildMemberAdd (guest-role assignment) + the ready-time #welcome reconcile, and
 // returns the two button handlers the router dispatches the onboard: namespace to.
 const onboarding = buildOnboardingModule(env, client);

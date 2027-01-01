@@ -6,7 +6,7 @@
 // SCRYPT_AUTH are required env, so there is no feature flag to check.
 import { hostname } from "node:os";
 import { Collection } from "discord.js";
-import { buildCommandCollection, type LoadedCommand } from "../../bot/command-loader.ts";
+import { buildCommandCollection, type LoadedCommand, type MessageCommand } from "../../bot/command-loader.ts";
 import type { ComponentHandler } from "../../bot/interaction-router.ts";
 import { ScryptRestClient } from "./rest-client.ts";
 import { buildPingCommand } from "./commands/ping.ts";
@@ -15,6 +15,7 @@ import { buildJournalCommand } from "./commands/journal.ts";
 import { buildSearchCommand } from "./commands/search.ts";
 import { buildBriefCommand } from "./commands/brief.ts";
 import { buildArchiveThreadCommand } from "./commands/archive-thread.ts";
+import { buildSaveMessageCommand } from "./commands/save-message.ts";
 import { buildTaskCommand } from "./commands/task.ts";
 import { buildPingComponentHandler } from "./ping/handler.ts";
 import { buildJournalComponentHandler } from "./journal/handler.ts";
@@ -24,6 +25,7 @@ import type { Env } from "../../lib/env.ts";
 
 export interface ScryptModule {
   commands: Collection<string, LoadedCommand>;
+  messageCommands: Collection<string, MessageCommand>;
   components: Collection<string, ComponentHandler>;
   rest: ScryptRestClient;
 }
@@ -66,6 +68,7 @@ export function buildScryptModule(env: Env): ScryptModule {
 
   return {
     commands: buildCommandCollection(cmds),
+    messageCommands: buildCommandCollection([buildSaveMessageCommand(rest)]),
     components,
     rest,
   };
