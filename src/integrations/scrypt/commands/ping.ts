@@ -12,7 +12,6 @@ import { buildPingModel, type PingProbe } from "../ping/model.ts";
 export interface PingOpts {
   version: string;
   scryptHost: string;
-  allowRestart: boolean;
   host: string;
 }
 

@@ -225,7 +225,7 @@ describe("ScryptRestClient.createNote (MCP create_note)", () => {
       expect(body.params.arguments.client_tag).toBe("uxie-42");
       // path: projects/_inbox/other/<utc stamp>-<slug>.md — the unintegrated-inbox convention
       expect(body.params.arguments.path).toMatch(
-        /^projects\/_inbox\/other\/\d{4}-\d{2}-\d{2}-\d{4}-hello-world\.md$/,
+        /^projects\/_inbox\/other\/\d{4}-\d{2}-\d{2}-\d{4}-hello-world-[a-z0-9]{6}\.md$/,
       );
       // frontmatter must mirror the path segments (create_note validates project/doc_type/slug)
       expect(body.params.arguments.content).toContain("project: _inbox");
@@ -308,26 +308,36 @@ describe("ScryptRestClient.createNote (MCP create_note)", () => {
 describe("captureSlug", () => {
   const at = new Date("2026-07-16T09:30:00Z");
 
-  test("utc stamp + slugified title, scrypt SLUG_RE-safe, <=40 chars", () => {
-    const s = captureSlug("Hello, World — again!", at);
-    expect(s).toBe("2026-07-16-0930-hello-world-again");
+  test("utc stamp + slugified title + tag hash, scrypt SLUG_RE-safe, <=40 chars", () => {
+    const s = captureSlug("Hello, World — again!", "uxie-1", at);
+    expect(s).toMatch(/^2026-07-16-0930-hello-world-again-[a-z0-9]{6}$/);
     expect(s).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     expect(s.length).toBeLessThanOrEqual(40);
   });
 
   test("caps long titles at 40 chars without a trailing hyphen", () => {
-    const s = captureSlug("a very long capture title that keeps going and going", at);
+    const s = captureSlug("a very long capture title that keeps going and going", "uxie-1", at);
     expect(s.length).toBeLessThanOrEqual(40);
     expect(s).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
   });
 
-  test("falls back to the stamp alone when the title has no slug characters", () => {
-    expect(captureSlug("!!!", at)).toBe("2026-07-16-0930");
+  test("falls back to the stamp + tag hash when the title has no slug characters", () => {
+    expect(captureSlug("!!!", "uxie-1", at)).toMatch(/^2026-07-16-0930-[a-z0-9]{6}$/);
+  });
+
+  test("captures in the same minute never share a slug", () => {
+    for (const [a, b] of [
+      ["same title", "same title"],
+      ["Meeting notes for the project alpha", "Meeting notes for the project beta"],
+      ["नमस्ते", "こんにちは"],
+    ] as const) {
+      expect(captureSlug(a, "uxie-1", at)).not.toBe(captureSlug(b, "uxie-2", at));
+    }
   });
 });
 
 describe("ScryptRestClient.journalEntry", () => {
-  test("POSTs {body} to /api/journal/<utc-today>/entries and returns the day bundle", async () => {
+  test("POSTs {body, client_tag} to /api/journal/<utc-today>/entries and returns the day bundle", async () => {
     let url = "";
     let init: RequestInit | undefined;
     const restore = withFetch(async (u, i) => {
@@ -340,7 +350,7 @@ describe("ScryptRestClient.journalEntry", () => {
       const today = new Date().toISOString().slice(0, 10);
       expect(url).toBe(`http://scrypt:3000/api/journal/${today}/entries`);
       expect(init?.method).toBe("POST");
-      expect(JSON.parse(String(init?.body))).toEqual({ body: "hello" });
+      expect(JSON.parse(String(init?.body))).toEqual({ body: "hello", client_tag: "uxie-7" });
       const headers = init?.headers as Record<string, string>;
       expect(headers["X-Correlation-Id"]).toBe("uxie-7");
       expect(bundle.entries[0]!.id).toBe("2026-07-16T09:30:00.000Z");
@@ -374,38 +384,44 @@ describe("ScryptRestClient.journalEntry", () => {
   });
 });
 
-describe("ScryptRestClient.hybridSearch", () => {
-  const HIT = {
-    path: "projects/scrypt/spec/vault-sync.md",
-    title: "Vault Sync",
-    project: "scrypt",
-    doc_type: "spec",
-    description: null,
-    excerpt: "first chars",
-    score: 0.0325,
-    fts_rank: 1,
-    sem_rank: 2,
-  };
-
-  test("GETs /api/search/hybrid with url-encoded q and limit, parses hits", async () => {
-    let url = "";
-    const restore = withFetch(async (u) => {
-      url = String(u);
-      return new Response(JSON.stringify({ query: "vault sync", hits: [HIT] }), { status: 200 });
+describe("ScryptRestClient MCP reads", () => {
+  // Answers one tools/call with `payload` and records the tool name + arguments it was sent.
+  function tool(payload: unknown) {
+    const sent: any = {};
+    const restore = withFetch(async (_u, i) => {
+      Object.assign(sent, JSON.parse(String(i?.body)).params);
+      return mcpEnvelope(payload);
     });
+    return { sent, restore };
+  }
+
+  test("search sends query + limit and keeps the 'nothing matches' note", async () => {
+    const hit = { path: "a.md", title: "A", passage: "p", project: null, doc_type: null };
+    const { sent, restore } = tool({ queries: ["q"], note: "Nothing matches closely.", results: [hit] });
     try {
-      const res = await client().hybridSearch("vault sync", { limit: 5, clientTag: "uxie-9" });
-      expect(url).toBe("http://scrypt:3000/api/search/hybrid?q=vault+sync&limit=5");
-      expect(res.hits[0]!.score).toBeCloseTo(0.0325);
+      const res = await client().search("q", 5, "uxie-9");
+      expect(sent).toEqual({ name: "search", arguments: { query: "q", limit: 5 } });
+      expect(res).toEqual({ note: "Nothing matches closely.", results: [hit] });
+    } finally {
+      restore();
+    }
+  });
+
+  test("getNote asks for the whole note and tolerates a non-text title", async () => {
+    const { sent, restore } = tool({ path: "a.md", frontmatter: { title: 2026 }, body: "b", truncated: false });
+    try {
+      const note = await client().getNote("a.md", "uxie-9");
+      expect(sent.arguments).toEqual({ path: "a.md", max_chars: 200_000 });
+      expect(note.frontmatter.title).toBeUndefined();
     } finally {
       restore();
     }
   });
 
   test("unexpected response shape maps to ScryptError (never cast)", async () => {
-    const restore = withFetch(async () => new Response(JSON.stringify({ nope: true }), { status: 200 }));
+    const { restore } = tool({ nope: true });
     try {
-      await expect(client().hybridSearch("q")).rejects.toThrow("unexpected response shape");
+      await expect(client().search("q", 5, "uxie-9")).rejects.toThrow("unexpected response shape");
     } finally {
       restore();
     }

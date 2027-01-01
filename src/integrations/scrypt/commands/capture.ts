@@ -10,14 +10,14 @@ import type { ScryptRestClient } from "../rest-client.ts";
 
 const TITLE_MAX = 80;
 
-// Title = first non-empty line, whitespace-collapsed, capped. The full text is the body.
+// Title = first line with words in it (not a rule or a code fence), whitespace-collapsed, capped.
+// The full text is the body.
 export function titleFrom(text: string): string {
-  const line = text
-    .split("\n")
-    .map((l) => l.trim())
-    .find((l) => l.length > 0) ?? "capture";
-  const collapsed = line.replace(/\s+/g, " ");
-  return collapsed.length > TITLE_MAX ? `${collapsed.slice(0, TITLE_MAX - 1)}…` : collapsed;
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+  const line = lines.find((l) => /[\p{L}\p{N}]/u.test(l) && !l.startsWith("```")) ?? lines[0] ?? "capture";
+  // Counted in whole characters: scrypt cannot index a title that ends in half an emoji.
+  const chars = [...line.replace(/\s+/g, " ")];
+  return chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX - 1).join("")}…` : chars.join("");
 }
 
 export function buildCaptureCommand(rest: ScryptRestClient): LoadedCommand {

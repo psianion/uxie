@@ -39,19 +39,23 @@ export function buildCommandRegistry(
 }
 
 // Message context-menu commands, same never-drift contract: boot and deploy both call this.
-// Triage is on iff para-raid is enabled AND the operator set a triage channel — off means the
-// definition is not even deployed. `cfg` is injectable so tests don't depend on live config.
+// Save to Scrypt is always on. Triage is on iff para-raid is enabled AND the operator set a triage
+// channel — off means the definition is not even deployed. `cfg` is injectable so tests don't
+// depend on live config.
 export function buildMessageCommandRegistry(
   env: Env,
+  scrypt: ReturnType<typeof buildScryptModule> = buildScryptModule(env),
   paraRaid: ReturnType<typeof buildParaRaidModule> | undefined = paraRaidEnabled(env)
     ? buildParaRaidModule(env)
     : undefined,
   // Widened to string (not `typeof guildConfig`'s literal types) so tests can pass real ids.
   cfg: { triageChannelId: string; triageBundle: string } = guildConfig,
 ): Collection<string, MessageCommand> {
-  if (!paraRaid || !cfg.triageChannelId) return new Collection();
-  return buildTriageModule(paraRaid.client, {
-    triageChannelId: cfg.triageChannelId,
-    bundle: cfg.triageBundle || undefined,
-  }).messageCommands;
+  if (!paraRaid || !cfg.triageChannelId) return scrypt.messageCommands;
+  return scrypt.messageCommands.concat(
+    buildTriageModule(paraRaid.client, {
+      triageChannelId: cfg.triageChannelId,
+      bundle: cfg.triageBundle || undefined,
+    }).messageCommands,
+  );
 }

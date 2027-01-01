@@ -63,6 +63,15 @@ describe("titleFrom", () => {
     expect(titleFrom("\n\n  buy   milk  \nrest")).toBe("buy milk");
   });
 
+  test("never cuts an emoji in half", () => {
+    expect(titleFrom(`${"a".repeat(78)}😀${"b".repeat(20)}`)).toBe(`${"a".repeat(78)}😀…`);
+  });
+
+  test("skips rules and code fences", () => {
+    expect(titleFrom("---\n```ts\nconst a = 1;\n```")).toBe("const a = 1;");
+    expect(titleFrom("!!!")).toBe("!!!");
+  });
+
   test("caps at 80 chars with an ellipsis", () => {
     const t = titleFrom("x".repeat(200));
     expect(t.length).toBe(80);

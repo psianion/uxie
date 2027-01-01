@@ -6,7 +6,6 @@ import type { Env } from "../../src/lib/env.ts";
 
 // Minimal hand-built Env. buildScryptModule constructs a ScryptRestClient + a ping component
 // handler from the URL — provide a valid-URL string so nothing throws at construction.
-// ALLOW_SCRYPT_RESTART:false keeps the restart deps unwired.
 const env = {
   DISCORD_BOT_TOKEN: "tok",
   DISCORD_APP_ID: "app",
@@ -14,8 +13,6 @@ const env = {
   DISCORD_OWNER_ID: "123",
   SCRYPT_SERVER_URL: "http://localhost:3777",
   SCRYPT_AUTH: "auth",
-  ALLOW_SCRYPT_RESTART: false,
-  SCRYPT_RESTART_CMD: "docker compose restart scrypt",
 } as Env;
 
 describe("buildCommandRegistry", () => {
@@ -47,6 +44,7 @@ describe("buildCommandRegistry", () => {
       "purge",
       "search",
       "sup",
+      "task",
     ]);
   });
 
@@ -73,20 +71,22 @@ describe("buildMessageCommandRegistry", () => {
   } as Env;
   const triageCfg = { triageChannelId: "111111111111111111", triageBundle: "scrypt" };
 
-  test("empty when para-raid is off (triage rides the para-raid module)", () => {
-    const reg = buildMessageCommandRegistry(env, undefined, triageCfg);
-    expect(reg.size).toBe(0);
+  const scrypt = buildScryptModule(env);
+
+  test("only Save to Scrypt when para-raid is off (triage rides the para-raid module)", () => {
+    const reg = buildMessageCommandRegistry(env, scrypt, undefined, triageCfg);
+    expect([...reg.keys()]).toEqual(["Save to Scrypt"]);
   });
 
-  test("empty when no triage channel is configured", () => {
+  test("only Save to Scrypt when no triage channel is configured", () => {
     const paraRaid = buildParaRaidModule(paraRaidEnv);
-    const reg = buildMessageCommandRegistry(paraRaidEnv, paraRaid, { triageChannelId: "", triageBundle: "" });
-    expect(reg.size).toBe(0);
+    const reg = buildMessageCommandRegistry(paraRaidEnv, scrypt, paraRaid, { triageChannelId: "", triageBundle: "" });
+    expect([...reg.keys()]).toEqual(["Save to Scrypt"]);
   });
 
-  test("contains exactly Triage when para-raid + triage channel are set", () => {
+  test("adds Triage when para-raid + triage channel are set", () => {
     const paraRaid = buildParaRaidModule(paraRaidEnv);
-    const reg = buildMessageCommandRegistry(paraRaidEnv, paraRaid, triageCfg);
-    expect([...reg.keys()]).toEqual(["Triage"]);
+    const reg = buildMessageCommandRegistry(paraRaidEnv, scrypt, paraRaid, triageCfg);
+    expect([...reg.keys()]).toEqual(["Save to Scrypt", "Triage"]);
   });
 });

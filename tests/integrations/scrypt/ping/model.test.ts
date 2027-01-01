@@ -3,7 +3,7 @@ import { ButtonStyle } from "discord.js";
 import { buildPingModel } from "../../../../src/integrations/scrypt/ping/model.ts";
 
 const sys = { heartbeatMs: 42, uptimeSec: 111, roundtripMs: 538 };
-const opts = { version: "0.1.0", scryptHost: "localhost:3777", allowRestart: false, host: "vps · prod-box-1" };
+const opts = { version: "0.1.0", scryptHost: "localhost:3777", host: "vps · prod-box-1" };
 
 describe("buildPingModel", () => {
   test("ok health → green, no recovery buttons", () => {
@@ -13,7 +13,7 @@ describe("buildPingModel", () => {
     expect(m.buttons?.map((b) => b.id)).toEqual(["ping:refresh"]);
   });
 
-  test("auth reason → degraded (amber) with recovery buttons (no restart when disallowed)", () => {
+  test("auth reason → degraded (amber) with recovery buttons", () => {
     const m = buildPingModel({ ok: false, reason: "auth", latencyMs: 8 }, sys, opts);
     expect(m.health).toBe("degraded");
     const ids = m.buttons!.map((b) => b.id);
@@ -30,24 +30,6 @@ describe("buildPingModel", () => {
   test("timeout/unreachable → down (red)", () => {
     expect(buildPingModel({ ok: false, reason: "timeout", latencyMs: 500 }, sys, opts).health).toBe("down");
     expect(buildPingModel({ ok: false, reason: "unreachable", latencyMs: 1 }, sys, opts).health).toBe("down");
-  });
-
-  test("restart button appears only when allowRestart and health != ok", () => {
-    const allowed = { ...opts, allowRestart: true };
-    expect(buildPingModel({ ok: true, latencyMs: 5 }, sys, allowed).buttons?.map((b) => b.id)).toEqual(["ping:refresh"]);
-    const down = buildPingModel({ ok: false, reason: "unreachable", latencyMs: 1 }, sys, allowed);
-    const restart = down.buttons!.find((b) => b.id === "ping:restart");
-    expect(restart).toBeDefined();
-    expect(restart!.style).toBe(ButtonStyle.Danger);
-  });
-
-  test("restart button disabled while restarting", () => {
-    const m = buildPingModel(
-      { ok: false, reason: "unreachable", latencyMs: 1 },
-      sys,
-      { ...opts, allowRestart: true, restarting: true },
-    );
-    expect(m.buttons!.find((b) => b.id === "ping:restart")!.disabled).toBe(true);
   });
 
   test("Host row is first and shows the env label · hostname", () => {

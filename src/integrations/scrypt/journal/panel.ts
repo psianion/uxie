@@ -33,7 +33,7 @@ export function journalDayModel(bundle: JournalDayBundle): StatusModel {
 
   if (bundle.tasks_due.length > 0) {
     const titles = bundle.tasks_due
-      .map((t) => (t.status === "done" ? `~~${t.title}~~` : t.title))
+      .map((t) => (t.status === "closed" ? `~~${t.title}~~` : t.title))
       .join(", ");
     rows.push({ icon: "☑️", label: "tasks due", value: clip(titles) });
   }

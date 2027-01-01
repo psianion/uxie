@@ -1,30 +1,8 @@
 // Zod schemas for the Scrypt v2 contract (docs/research/scrypt-contract.md, verified against
 // scrypt main). Every response is zod-parsed, never cast. Fields uxie actually renders are
-// strict; arrays we never look inside (tasks_due, related, active_memories, tag_cloud) stay
+// strict; arrays we never look inside (open_threads, active_memories, tag_cloud) stay
 // z.unknown() so a server-side field addition there can't break a command that ignores them.
 import { z } from "zod";
-
-// === HYBRID SEARCH (GET /api/search/hybrid) ===
-
-export const HybridHit = z.object({
-  path: z.string(),
-  title: z.string(),
-  project: z.string().nullable(),
-  doc_type: z.string().nullable(),
-  description: z.string().nullable(),
-  excerpt: z.string(),
-  // RRF sum: each ranker contributes 1/(60+rank). > 1/61 ⇒ both rankers agree.
-  score: z.number(),
-  fts_rank: z.number().nullable(),
-  sem_rank: z.number().nullable(),
-});
-export type HybridHit = z.infer<typeof HybridHit>;
-
-export const HybridSearchResponse = z.object({
-  query: z.string(),
-  hits: z.array(HybridHit),
-});
-export type HybridSearchResponse = z.infer<typeof HybridSearchResponse>;
 
 // === JOURNAL (GET/POST/PATCH/DELETE /api/journal/... → day bundle) ===
 
@@ -62,13 +40,24 @@ export type JournalDayBundle = z.infer<typeof JournalDayBundle>;
 export const JournalCalendar = z.array(z.object({ date: z.string(), count: z.number() }));
 export type JournalCalendar = z.infer<typeof JournalCalendar>;
 
+// === TASKS (/api/tasks; statuses: open, in_progress, closed) ===
+
+export const Task = z.object({
+  id: z.number(),
+  title: z.string(),
+  status: z.string(),
+  due_date: z.string().nullable(), // YYYY-MM-DD
+});
+export type Task = z.infer<typeof Task>;
+
+export const TaskList = z.object({ tasks: z.array(Task) });
+
 // === DAILY CONTEXT (GET /api/daily-context) ===
 
 export const DailyNote = z.object({
   path: z.string(),
   // Server passes frontmatter.title through unchecked (daily-context.ts) — a note with a
   // non-string YAML title (e.g. `title: 2026`) must degrade, not fail the whole /brief parse.
-  // Mirrors OpenThread.title below.
   title: z.string().catch("(untitled)"),
   modified: z.string(),
   // tags are an unchecked frontmatter passthrough and /brief never renders them: a malformed
@@ -77,15 +66,9 @@ export const DailyNote = z.object({
   snippet: z.string(),
 });
 
-export const OpenThread = z.object({
-  slug: z.string(),
-  // Server passes frontmatter.title through unchecked — a title-less thread note must
-  // degrade to a placeholder, not fail the whole /brief parse.
-  title: z.string().catch("(untitled)"),
-  status: z.enum(["open", "in-progress", "blocked"]),
-  priority: z.number(),
-  path: z.string(),
-});
+// GET /api/notes?folder=… row; only what /brief renders.
+export const NoteMeta = z.object({ path: z.string(), title: z.string().catch("(untitled)") });
+export type NoteMeta = z.infer<typeof NoteMeta>;
 
 export const DailyContextResponse = z.object({
   generated_at: z.string(),
@@ -94,7 +77,7 @@ export const DailyContextResponse = z.object({
     journal: z.object({ path: z.string(), content: z.string(), exists: z.boolean() }),
   }),
   recent_notes: z.array(DailyNote),
-  open_threads: z.array(OpenThread),
+  open_threads: z.array(z.unknown()),
   active_memories: z.array(z.unknown()),
   tag_cloud: z.array(z.unknown()),
 });
@@ -120,3 +103,31 @@ export const McpEnvelope = z.object({
 // create_note result — only the field uxie renders; the rest (sections, embed
 // stats) is ignored.
 export const CreateNoteResult = z.object({ note_path: z.string() });
+
+// search result. `note` is present only when nothing matches closely; the hits are then weak.
+export const SearchHit = z.object({
+  path: z.string(),
+  title: z.string(),
+  passage: z.string(),
+  project: z.string().nullable(),
+  doc_type: z.string().nullable(),
+});
+export type SearchHit = z.infer<typeof SearchHit>;
+
+export const SearchResult = z.object({ results: z.array(SearchHit), note: z.string().optional() });
+export type SearchResult = z.infer<typeof SearchResult>;
+
+// get_note result. `truncated`: the note is longer than the most scrypt returns in one call.
+export const NoteBody = z.object({
+  path: z.string(),
+  frontmatter: z.object({ title: z.string().optional().catch(undefined) }),
+  body: z.string(),
+  truncated: z.boolean(),
+});
+export type NoteBody = z.infer<typeof NoteBody>;
+
+// find_similar result. The server sends the path as the title, so only the path is kept.
+export const SimilarResult = z.object({
+  results: z.array(z.object({ path: z.string(), score: z.number(), snippet: z.string() })),
+});
+export type SimilarResult = z.infer<typeof SimilarResult>;

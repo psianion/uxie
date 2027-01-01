@@ -90,7 +90,7 @@ export function startJournalRituals(
       rest.journalCalendar({ from: addDaysUtc(today, -30) }),
     ]);
     const lines = [`☀️ **Journal — ${today}**`, `📝 ${bundle.entries.length} entries so far`];
-    for (const t of bundle.tasks_due) lines.push(`- [${t.status === "done" ? "x" : " "}] ${t.title}`);
+    for (const t of bundle.tasks_due) lines.push(`- [${t.status === "closed" ? "x" : " "}] ${t.title}`);
     for (const r of bundle.related.slice(0, 3)) lines.push(`• ${r.title}`);
     lines.push(`🔥 streak: ${streakEndingYesterday(cal, today)} days`);
     await channel.send(lines.join("\n"));

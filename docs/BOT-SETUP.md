@@ -37,7 +37,7 @@ Discord **REST API v10**. Runtime is **Bun**, not Node.
 | 1 | <https://discord.com/developers/applications> | Click **New Application**, name it `uxie`, accept ToS, **Create** | The app |
 | 2 | App → **General Information** | Copy **Application ID** | `DISCORD_APP_ID` |
 | 3 | App → **Bot** | Click **Reset Token** → confirm → **Copy** (shown once) | `DISCORD_BOT_TOKEN` |
-| 4 | App → **Bot** → *Privileged Gateway Intents* | **Enable `SERVER MEMBERS INTENT`**. Leave *Presence* and *Message Content* **OFF**. **Save Changes** | Lets onboarding receive `GuildMemberAdd` on join |
+| 4 | App → **Bot** → *Privileged Gateway Intents* | **Enable `SERVER MEMBERS INTENT` and `MESSAGE CONTENT INTENT`**. Leave *Presence* **OFF**. **Save Changes** | Onboarding on join; the journal channel reads your messages |
 | 5 | App → **Installation** (or legacy **OAuth2 → URL Generator**) | Build the invite URL (Part C below) | Invite link |
 
 ### Intents this bot needs (must match `src/bot/client.ts`)
@@ -45,7 +45,11 @@ Discord **REST API v10**. Runtime is **Bun**, not Node.
 - `GuildMembers` — **privileged**, toggled in step 4 above. Without it,
   onboarding's `GuildMemberAdd` listener never fires, so joiners get no guest role.
 
-> Intentionally **NOT** enabled: *Presence Intent*, *Message Content Intent*,
+- `GuildMessages` + `MessageContent` — the second is **privileged**. Used while `journalChannelId`
+  is set in `src/config/guild.ts` (it is by default) or para-raid is on. Without it login fails with
+  "disallowed intents".
+
+> Intentionally **NOT** enabled: *Presence Intent*,
 > DirectMessages — minimum attack surface (ratified design decision 6). Sending
 > DMs (onboarding grant notices) needs no intent.
 
@@ -114,12 +118,16 @@ Copy `.env.example` → `.env` and fill every field (boot validates via Zod in
 
 ```bash
 bun install
-bun run deploy   # PUTs the 4 slash commands to DISCORD_DEV_GUILD_ID (guild-scoped, instant)
+bun run deploy   # PUTs the commands to DISCORD_DEV_GUILD_ID (guild-scoped, instant)
 bun run start    # boots the gateway client
 ```
 
 Verify in your test server: type `/ping` → expect a uxie + Scrypt health panel (Components V2).
-Commands: `/ping`, `/create-category`, `/create-channel`, `/create-role`.
+The commands are listed in `src/integrations/README.md`.
+
+On Windows, `powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1` starts the bot and
+keeps it running from every logon. Run it again after pulling changes; add `-Remove` to undo it. The
+log is `%LOCALAPPDATA%\uxie\uxie.log`.
 
 ---
 
@@ -139,8 +147,8 @@ only once and must never be pasted into a chat).
 5. Click **Reset Token**, confirm in the dialog. The token appears once.
    **STOP → tell the operator to copy it now and store it as `DISCORD_BOT_TOKEN`**
    (do not echo the token back into the conversation).
-6. Scroll to **Privileged Gateway Intents**. Toggle **SERVER MEMBERS INTENT**
-   **ON**. Leave *Presence Intent* and *Message Content Intent* **OFF**. Click
+6. Scroll to **Privileged Gateway Intents**. Toggle **SERVER MEMBERS INTENT** and
+   **MESSAGE CONTENT INTENT** **ON**. Leave *Presence Intent* **OFF**. Click
    **Save Changes**.
 7. In the address bar, **navigate** to the invite URL, substituting the app id:
    `https://discord.com/api/oauth2/authorize?client_id=<DISCORD_APP_ID>&scope=bot%20applications.commands&permissions=8`

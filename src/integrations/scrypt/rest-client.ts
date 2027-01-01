@@ -5,7 +5,7 @@
 //                       notes/... folders and carries no client_tag). Idempotent server-side
 //                       by client_tag (24h dedup cache), so a Discord retry is a no-op.
 //   - journalEntry()  — POST /api/journal/<utc-today>/entries (kind:journal is GONE from ingest)
-//   - hybridSearch()  — GET /api/search/hybrid (BM25 + embedding cosine via RRF)
+//   - search() / getNote() / findSimilar() — the MCP read tools of the same names
 //   - dailyContext()  — GET /api/daily-context (canonical hyphen path)
 // uxie NEVER writes vault markdown directly — REST/MCP only (plane rule). Auth is Bearer
 // ${SCRYPT_AUTH}; the bearer must stay off untrusted wire, enforced at boot by env.ts
@@ -17,14 +17,19 @@ import {
   ScryptBadRequestError,
   ScryptTimeoutError,
 } from "../../lib/errors.ts";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   CreateNoteResult,
   DailyContextResponse,
-  HybridSearchResponse,
   JournalCalendar,
   JournalDayBundle,
   McpEnvelope,
+  NoteMeta,
+  NoteBody,
+  SearchResult,
+  SimilarResult,
+  Task,
+  TaskList,
 } from "./schemas.ts";
 
 export type HealthReason = "unreachable" | "auth" | "server" | "timeout";
@@ -37,25 +42,26 @@ export interface HealthResult {
 // Writes + /brief run after the router's deferReply, so they get the same 5s budget as the
 // para-raid client (loopback-or-LAN scrypt: slower than 5s means wedged, not slow network).
 const WRITE_TIMEOUT_MS = 5000;
-// /search replies un-deferred (Components V2 must be set at reply time), so the whole
-// command must beat Discord's 3s initial-response window — cap the fetch at 2.5s.
-const SEARCH_TIMEOUT_MS = 2500;
 
-// Capture slug: UTC date-time stamp + slugified title, matching scrypt's own dated-note
-// convention (destinationFor "thought"). The stamp makes accidental same-title overwrites
-// structurally near-impossible (create_note is create-or-replace); retry idempotency comes
-// from client_tag, not the path. Fits scrypt's SLUG_RE (lowercase a-z0-9, single hyphens)
-// and its 40-char slug cap: 15 (stamp) + 1 + 24 (title part) = 40.
-export function captureSlug(title: string, now: Date = new Date()): string {
+// Reserved project for captures nobody has filed yet.
+export const INBOX = "projects/_inbox";
+
+// Capture slug: UTC date-time stamp + slugified title + a short hash of the client tag. The
+// hash keeps every capture on its own path: create_note is create-or-replace, so two captures
+// that share a minute and a title start would otherwise overwrite each other. Retry idempotency
+// comes from client_tag, not the path. Fits scrypt's SLUG_RE (lowercase a-z0-9, single hyphens)
+// and its 40-char slug cap: 15 (stamp) + 1 + 17 (title part) + 1 + 6 (hash) = 40.
+export function captureSlug(title: string, clientTag: string, now: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())}-${p(now.getUTCHours())}${p(now.getUTCMinutes())}`;
   const base = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 24)
+    .slice(0, 17)
     .replace(/-+$/, "");
-  return base ? `${stamp}-${base}` : stamp;
+  const unique = Bun.hash(clientTag).toString(36).padStart(6, "0").slice(-6);
+  return base ? `${stamp}-${base}-${unique}` : `${stamp}-${unique}`;
 }
 
 // UTC day key, matching scrypt's todayKey().
@@ -95,8 +101,8 @@ export class ScryptRestClient {
    * path segments (create_note validates); doc_type "other" = unclassified capture.
    */
   async createNote(input: { title: string; content: string; clientTag: string }): Promise<{ path: string }> {
-    const slug = captureSlug(input.title);
-    const path = `projects/_inbox/other/${slug}.md`;
+    const slug = captureSlug(input.title, input.clientTag);
+    const path = `${INBOX}/other/${slug}.md`;
     const content = [
       "---",
       `title: ${JSON.stringify(input.title)}`,
@@ -109,49 +115,25 @@ export class ScryptRestClient {
       "",
     ].join("\n");
 
-    const data = await this.json("/mcp", {
-      method: "POST",
-      timeoutMs: WRITE_TIMEOUT_MS,
-      clientTag: input.clientTag,
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: input.clientTag,
-        method: "tools/call",
-        params: {
-          name: "create_note",
-          arguments: { path, content, client_tag: input.clientTag },
-        },
-      }),
-    });
-
-    const envelope = this.parse(McpEnvelope, data);
-    if (envelope.error) {
-      throw new ScryptError("scrypt_mcp", envelope.error.message);
-    }
-    const text = envelope.result?.content[0]?.text;
-    if (!envelope.result || text === undefined) {
-      throw new ScryptError("scrypt_bad_response", "mcp response carried no content");
-    }
-    if (envelope.result.isError) {
-      // Tool-execution error: content[0].text is JSON of { code, message, ... }.
-      let msg = text;
-      try {
-        const parsed = JSON.parse(text) as { message?: unknown };
-        if (typeof parsed.message === "string") msg = parsed.message;
-      } catch {
-        // keep raw text
-      }
-      throw new ScryptError("scrypt_mcp_tool", msg);
-    }
-    // DOUBLE-PARSE: the tool payload is stringified JSON inside content[0].text.
-    let payload: unknown;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      throw new ScryptError("scrypt_bad_response", "mcp tool payload was not json");
-    }
-    const result = this.parse(CreateNoteResult, payload);
+    const result = this.parse(
+      CreateNoteResult,
+      await this.mcp("create_note", { path, content, client_tag: input.clientTag }, input.clientTag),
+    );
     return { path: result.note_path };
+  }
+
+  /** Notes matching `query` by keyword and meaning, one passage each. */
+  async search(query: string, limit: number, clientTag: string): Promise<SearchResult> {
+    return this.parse(SearchResult, await this.mcp("search", { query, limit }, clientTag));
+  }
+
+  /** A whole note, up to the most scrypt returns in one call (200,000 characters). */
+  async getNote(path: string, clientTag: string): Promise<NoteBody> {
+    return this.parse(NoteBody, await this.mcp("get_note", { path, max_chars: 200_000 }, clientTag));
+  }
+
+  async findSimilar(path: string, limit: number, clientTag: string): Promise<SimilarResult> {
+    return this.parse(SimilarResult, await this.mcp("find_similar", { path, limit }, clientTag));
   }
 
   /** Append a journal entry to today's (UTC) day file. Returns the day bundle. */
@@ -160,7 +142,7 @@ export class ScryptRestClient {
       method: "POST",
       timeoutMs: WRITE_TIMEOUT_MS,
       clientTag,
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, client_tag: clientTag }),
     });
     return this.parse(JournalDayBundle, data);
   }
@@ -217,18 +199,49 @@ export class ScryptRestClient {
     return this.parse(JournalDayBundle, data);
   }
 
-  /** Accuracy-first search: BM25 + embedding cosine fused via RRF (k=60). */
-  async hybridSearch(q: string, opts: { limit?: number; clientTag?: string } = {}): Promise<HybridSearchResponse> {
-    const params = new URLSearchParams({ q, limit: String(opts.limit ?? 5) });
-    const data = await this.json(`/api/search/hybrid?${params}`, {
-      method: "GET",
-      timeoutMs: SEARCH_TIMEOUT_MS,
-      clientTag: opts.clientTag,
-    });
-    return this.parse(HybridSearchResponse, data);
+  /** Tasks that are not finished yet (open or in progress). */
+  async openTasks(): Promise<Task[]> {
+    const lists = await Promise.all(
+      ["open", "in_progress"].map((status) =>
+        this.json(`/api/tasks/list?status=${status}`, { method: "GET", timeoutMs: WRITE_TIMEOUT_MS }),
+      ),
+    );
+    return lists.flatMap((l) => this.parse(TaskList, l).tasks);
   }
 
-  /** Today's journal presence + recent notes + open threads (drives /brief). */
+  async createTask(title: string, due: string | null, clientTag: string): Promise<Task> {
+    const data = await this.json("/api/tasks", {
+      method: "POST",
+      timeoutMs: WRITE_TIMEOUT_MS,
+      clientTag,
+      // type is required by scrypt; the specific ones describe agent work (PLAN, BUILD, ...).
+      body: JSON.stringify({
+        title,
+        type: "CUSTOM",
+        client_tag: clientTag,
+        ...(due ? { due_date: due } : {}),
+      }),
+    });
+    return this.parse(Task, data);
+  }
+
+  async closeTask(id: number): Promise<void> {
+    await this.json(`/api/tasks/${id}`, {
+      method: "PATCH",
+      timeoutMs: WRITE_TIMEOUT_MS,
+      body: JSON.stringify({ status: "closed" }),
+    });
+  }
+
+  /** Captures still waiting to be filed, newest first (their names start with a UTC stamp). */
+  async inbox(): Promise<NoteMeta[]> {
+    const data = await this.json(`/api/notes?folder=${INBOX}`, { method: "GET", timeoutMs: WRITE_TIMEOUT_MS });
+    return this.parse(z.array(NoteMeta), data)
+      .filter((n) => !n.path.endsWith("/_index.md"))
+      .sort((a, b) => b.path.localeCompare(a.path));
+  }
+
+  /** Today's journal presence + notes changed in the last 24 h. */
   async dailyContext(clientTag?: string): Promise<DailyContextResponse> {
     const data = await this.json("/api/daily-context", {
       method: "GET",
@@ -239,6 +252,46 @@ export class ScryptRestClient {
   }
 
   // === plumbing ===
+
+  // One MCP tool call (JSON-RPC, stateless). Returns the tool's own payload, still unvalidated.
+  private async mcp(tool: string, args: Record<string, unknown>, clientTag: string): Promise<unknown> {
+    const data = await this.json("/mcp", {
+      method: "POST",
+      timeoutMs: WRITE_TIMEOUT_MS,
+      clientTag,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: clientTag,
+        method: "tools/call",
+        params: { name: tool, arguments: args },
+      }),
+    });
+
+    const envelope = this.parse(McpEnvelope, data);
+    if (envelope.error) {
+      throw new ScryptError("scrypt_mcp", envelope.error.message);
+    }
+    const text = envelope.result?.content[0]?.text;
+    if (!envelope.result || text === undefined) {
+      throw new ScryptError("scrypt_bad_response", "mcp response carried no content");
+    }
+    if (envelope.result.isError) {
+      // content[0].text is JSON { code, message, ... } — surface just the message.
+      let msg = text;
+      try {
+        const parsed = JSON.parse(text) as { message?: unknown };
+        if (typeof parsed.message === "string") msg = parsed.message;
+      } catch {
+        // keep the raw text
+      }
+      throw new ScryptError("scrypt_mcp_tool", msg);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new ScryptError("scrypt_bad_response", "mcp tool payload was not json");
+    }
+  }
 
   private headers(clientTag?: string): Record<string, string> {
     const h: Record<string, string> = {

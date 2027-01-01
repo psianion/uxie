@@ -1,7 +1,7 @@
 # Uxie — Discord Bot Guidelines (v1, SUP integration)
 
 > **Status:** Living. Lock decisions here *before* code. Implementation deviations require updating this doc first.
-> **Last updated:** 2026-06-25
+> **Last updated:** 2027-01-01
 > **Maintainer:** sainayan.mahto@goveva.com
 > **Audience:** anyone writing or reviewing uxie code, slash commands, or integration modules.
 > **Inputs:** `docs/SUP-GUIDELINES.md` (system-wide rules), `docs/discordjs-research.md` (discord.js v14.26.2 facts), `docs/superpowers/specs/2026-04-14-uxie-design.md` (design spec), `docs/superpowers/plans/2026-04-14-uxie.md` (task plan).
@@ -10,11 +10,11 @@
 
 ## 1. Purpose & scope
 
-Uxie is the **User plane** of SUP. One Bun process, one Discord bot, one operator. Today it does two things:
+Uxie is the **User plane** of SUP. One Bun process, one Discord bot, one operator. Today it does three things:
 
 - **onboarding** — event-driven guest onboarding (no slash commands): a guest role on `GuildMemberAdd`, a Components V2 welcome role-picker, and an owner-reviewed role-request flow. See `src/integrations/onboarding/README.md`.
 - **server admin + Scrypt ops** — owner-gated slash commands (`/create-category`, `/create-channel`, `/create-role`) and `/ping`, a Scrypt health panel backed by a REST health probe.
-- *(deferred)* **Scrypt capture/query** — pending Scrypt's ingestion rework; see §12 and `src/integrations/scrypt/README.md`.
+- **Scrypt** — capture, journal, search, tasks and the daily brief; see §12 and `src/integrations/scrypt/README.md`.
 - *(future)* **ops calls** to Para-RAID's `/v1/ops/*`.
 
 It owns no persistent state. It runs no business logic. It is a **translation layer with an error boundary**, nothing more.
@@ -27,7 +27,7 @@ These guidelines turn the design spec and SUP rules into concrete code-shaped co
 
 | Rule | Why |
 |---|---|
-| Uxie writes to `/vault` only via Scrypt's `POST /api/ingest`. | Scrypt owns the SQLite index. Direct writes break it. |
+| Uxie writes to the vault only through Scrypt's REST and MCP endpoints. | Scrypt owns the SQLite index. Direct writes break it. |
 | Uxie never holds vault content beyond the current interaction. | Stateless. Persistence belongs to Scrypt or Para-RAID. |
 | Uxie restarts itself; it does not restart Scrypt or Para-RAID. | Plane separation. Ops belongs to Para-RAID. |
 | Uxie may *read* Para-RAID `/v1/ops/*` to surface status, but does not call ops mutations until the explicit ops-console feature ships (see SUP §11 future ideas). | Scope discipline. |
@@ -221,10 +221,11 @@ src/
 ├── integrations/
 │   ├── onboarding/            # event-driven; no slash commands (GuildMemberAdd + buttons)
 │   ├── server/                # /create-category, /create-channel, /create-role
-│   └── scrypt/                # /ping health panel + rest-client (capture/query deferred — §12)
-│       ├── rest-client.ts     # ScryptRestClient: health() probe + connectivity tracking
+│   └── scrypt/                # capture, journal, search, tasks, brief, /ping — §12
+│       ├── rest-client.ts     # ScryptRestClient: every Scrypt call + connectivity tracking
 │       ├── ping/              # ping model + button handler
-│       └── commands/ping.ts
+│       ├── notes/, tasks/, journal/  # panels + button handlers
+│       └── commands/
 └── lib/                       # shared, integration-agnostic
     ├── env.ts                 # zod-validated config
     ├── errors.ts              # UxieError taxonomy
@@ -244,29 +245,22 @@ src/
 
 ## 12. Scrypt integration contract
 
-> **Capture/query is DEFERRED.** The capture/query surface and its clients (REST `ingest()`/`getDailyContext()`, the MCP read client) were removed in commit `e963939` pending Scrypt's ingestion rework (Scrypt-side: `feat/ingestion-rework` merged, `feat/journal-rework` in progress). **Do not re-wire against the old contract.** The §12.1–12.3 contract below is retained as the *target* for the v2 rebuild; only the health probe (§12.1) and failure handling (§12.4) are live today. See `src/integrations/scrypt/README.md` and `docs/research/scrypt-contract.md`.
->
-> What survives now: the health probe (`ScryptRestClient.health()`), the typed-error seam (`ScryptError` in `src/lib/errors.ts` + the router's `scrypt error` branch), and the auth/timeout rules below.
+The commands and the calls behind them are described in `src/integrations/scrypt/README.md`, which is
+kept current with the code.
 
-### 12.1 Writes — REST *(deferred — v2 target)*
-
-- Live today: only the **health probe** — `GET {SCRYPT_SERVER_URL}/api/daily_context` with **500ms** `AbortSignal.timeout`, degrades-don't-crash (returns `{ ok, reason }`, never throws). (The `/api/daily_context` path predates the rework — revisit as part of v2.)
-- Auth (all calls): `Authorization: Bearer ${SCRYPT_AUTH}`. The URL must be `https://` or `http://` to a loopback host only (boot-enforced, UX-SEC-002), so the bearer never leaks over plaintext.
-- v2 target: writes go to `POST {SCRYPT_SERVER_URL}/api/ingest`, carry a deterministic idempotency `client_tag`, and leave **path/slug ownership with Scrypt** (uxie does not pass `path`/`slug`). Re-confirm the body shape against the new ingest `router`/`kinds` when rebuilding.
-
-### 12.2 Reads — MCP *(removed — deferred)*
-
-- The hand-rolled JSON-RPC MCP read client (`searchNotes`/`semanticSearch`/`getNote`) and `SCRYPT_MCP_URL` were removed with the capture/query surface. The v2 rebuild re-decides the read transport (Scrypt now exposes a `batch-ingest` MCP tool); the **reads-never-write** split (writes via REST, reads never mutate) stays the rule when it returns.
-
-### 12.3 `/api/daily_context` *(deferred — v2 target)*
-
-- The composed daily-context projection (a `/brief`-style read over REST, not MCP) is part of the deferred surface. When rebuilt it targets the new `/api/daily-context` endpoint.
+- **Writes:** captures through MCP `create_note`, always into `projects/_inbox`; journal entries and
+  tasks through REST. Captures and new tasks carry the deterministic `client_tag`.
+- **Reads:** MCP `search`, `get_note` and `find_similar`; REST for the journal, tasks, inbox and
+  `/api/daily-context`. Reads never mutate.
+- **Auth:** `Authorization: Bearer ${SCRYPT_AUTH}` on every call. The URL must be `https://`, or
+  `http://` to a loopback host only (boot-enforced, UX-SEC-002).
+- **Timeouts:** 500 ms for the `GET /api/health` probe, 5 s for everything else.
 
 ### 12.4 Failure handling
 
 - **Scrypt down → degrade, don't crash.** `/ping` reports degraded and always renders. The bot stays connected to Discord; it never crashes on a Scrypt fault.
 - **Connectivity logging.** `health()` logs one `warn` on each up↔down flip (`scrypt connectivity lost` / `restored`), mirrored to the owner log channel (§18). Repeat-down probes stay silent.
-- **Typed errors stay the seam.** Scrypt-side faults map to `ScryptError` subclasses (`ScryptTimeoutError` retryable, `ScryptAuthError` not); the router's `scrypt error` branch turns them into ephemeral replies. This seam is kept live for the v2 rebuild even though no command currently throws into it.
+- **Typed errors stay the seam.** Scrypt-side faults map to `ScryptError` subclasses (`ScryptTimeoutError` retryable, `ScryptAuthError` not); the router's `scrypt error` branch turns them into ephemeral replies.
 
 ---
 
@@ -366,8 +360,6 @@ SCRYPT_AUTH                // bearer token, 32-byte hex
 
 // Optional (have defaults):
 UXIE_ENV                   // deployment label in /ping's Host row; default "local"
-ALLOW_SCRYPT_RESTART       // gate the /ping Restart Scrypt button; default false
-SCRYPT_RESTART_CMD         // fixed-argv restart command; default "docker compose restart scrypt"
 ```
 
 ### 17.2 Loading
@@ -472,7 +464,7 @@ v1 is "done" when:
 4. `bun test` is green.
 5. The seam for Para-RAID (`integrations/para-raid/orchestrator-stub.ts`) is in place.
 
-Next surface: the deferred Scrypt capture/query rebuild (§12) once the ingestion rework lands, plus its ergonomics (autocomplete, modals, context-menu capture, threads-as-conversations). Each goes through brainstorming, design spec, plan — same loop.
+Next surface: Scrypt ergonomics (autocomplete, modals, threads-as-conversations). Each goes through brainstorming, design spec, plan — same loop.
 
 ---
 
@@ -481,3 +473,4 @@ Next surface: the deferred Scrypt capture/query rebuild (§12) once the ingestio
 - 2026-04-26 — Initial draft. Locks v1 conventions: Bun + discord.js@^14.26, slash-first, owner-gated, stateless, two-client-per-module, three error catch-sites, ephemeral-by-default, `#inbox` passive capture, classic embeds primary with Components V2 as upgrade path.
 - 2026-06-05 — Pivot to server-wide, owner-only, @-mention trigger. A mention returns a help overview (auto-deletes ~30s); agentic intent-routing is a later phase. Install profile is now Administrator. Removed the #inbox channel and INBOX_CHANNEL_ID; note capture stays via /capture.
 - 2026-06-25 — Reconcile to current code. Removed the @-mention trigger and the six Scrypt commands (`/capture`, `/journal`, `/brief`, `/search`, `/ask`) and the MCP read client + `SCRYPT_MCP_URL` (commit `e963939` + follow-up); Scrypt capture/query is now **deferred** pending the ingestion rework (the `ScryptError` seam is kept). Intents are now `Guilds` + `GuildMembers` (SERVER MEMBERS INTENT) — MESSAGE CONTENT is off. UI is **Components V2 everywhere** (no longer classic-embeds-primary). Surface is event-driven onboarding + `/ping` + `/create-category|channel|role`. Dropped `USER_TZ`; added `UXIE_ENV`/`ALLOW_SCRYPT_RESTART`/`SCRYPT_RESTART_CMD`. Per-module `README.md`s are the source of truth for specifics.
+- 2027-01-01 — Scrypt capture/query is live again and documented in §12; the deferral notes are gone. Added `/task`, **Save to Scrypt**, and reading notes from `/search`. Removed the Restart Scrypt button.
