@@ -8,10 +8,10 @@ $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 if (Get-ScheduledTask -TaskName 'uxie' -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName 'uxie' }
 Get-CimInstance Win32_Process -Filter "Name = 'bun.exe'" |
   Where-Object { $_.CommandLine -and $_.CommandLine.Contains("$repo\src\index.ts") } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 if ($Remove) {
-  Unregister-ScheduledTask -TaskName 'uxie' -Confirm:$false
+  Unregister-ScheduledTask -TaskName 'uxie' -Confirm:$false -ErrorAction SilentlyContinue
   return
 }
 
