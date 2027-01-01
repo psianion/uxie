@@ -20,6 +20,14 @@ export interface Session {
   updated_at: number;
   last_turn_at: number | null;
   recovery_expires_at: number | null;
+  running_since: number | null; // when the running turn started; null = idle
+  queued_turns: number;
+}
+
+// What the daemon's workers run on (its [worker] config). `notify` asks for a notice per session.
+export interface WorkerInfo {
+  label: string;
+  notify: boolean;
 }
 
 export interface ApiResult<T> {
@@ -94,6 +102,6 @@ export class ParaRaidClient {
   // ponytail: unfiltered, first page only (default limit 50) — max_total_sessions defaults to
   // 10, so a single owner-run adapter never comes close to needing cursor pagination here.
   listSessions() {
-    return this.call<{ sessions: Session[]; next_cursor: number | null }>("GET", "/v1/sessions");
+    return this.call<{ sessions: Session[]; next_cursor: number | null; worker?: WorkerInfo }>("GET", "/v1/sessions");
   }
 }

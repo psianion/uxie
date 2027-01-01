@@ -28,11 +28,11 @@ export function buildCommandRegistry(
   paraRaid: ReturnType<typeof buildParaRaidModule> | undefined = paraRaidEnabled(env)
     ? buildParaRaidModule(env)
     : undefined,
-): Collection<string, LoadedCommand> {
-  const server = buildServerModule(env);
   // sup borrows the scrypt/para-raid clients from the modules built above, so /sup status
   // probes the same live connections the per-app commands use (create-once-share-everywhere).
-  const sup = buildSupModule(env, scrypt.rest, paraRaid?.client);
+  sup: ReturnType<typeof buildSupModule> = buildSupModule(env, scrypt.rest, paraRaid?.client),
+): Collection<string, LoadedCommand> {
+  const server = buildServerModule(env);
   const collections = [scrypt.commands, server.commands, sup.commands];
   if (paraRaid) collections.push(paraRaid.commands);
   return mergeCommands(...collections);

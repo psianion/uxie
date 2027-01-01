@@ -73,6 +73,25 @@ async function captureLogs(fn: () => Promise<void>): Promise<LogEntry[]> {
   return entries;
 }
 
+describe("worker notice", () => {
+  const worker = { label: "Small model", notify: true };
+  test("names what the session runs on, with a Kill button", async () => {
+    const r = rig();
+    await r.handle(evt("session_live", { worker }));
+    await r.handle(evt("session_resumed", { worker }));
+    expect(r.thread.send).toHaveBeenCalledTimes(2);
+    const msg = r.thread.send.mock.calls[0][0];
+    expect(msg.content).toBe("session live — running on **Small model**");
+    expect(JSON.stringify(msg.components[0].toJSON())).toContain(`jobs:stop:${SESSION_ID}`);
+  });
+  test("stays quiet when the daemon doesn't ask for it", async () => {
+    const r = rig();
+    await r.handle(evt("session_live", { worker: { ...worker, notify: false } }));
+    await r.handle(evt("session_resumed", { worker: { ...worker, notify: false } }));
+    expect(r.thread.send.mock.calls).toEqual([["session live"]]);
+  });
+});
+
 describe("session_live", () => {
   test("posts 'session live' into the session's thread", async () => {
     const r = rig();
@@ -322,6 +341,10 @@ describe("librarian sessions (U6 — adapter_ref is not a thread id)", () => {
       updated_at: 2,
       last_turn_at: null,
       recovery_expires_at: null,
+
+      running_since: null,
+
+      queued_turns: 0,
       ...over,
     };
   }

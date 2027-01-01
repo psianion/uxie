@@ -15,6 +15,7 @@ import { buildStatusContainer } from "../../../lib/ui/status-container.ts";
 import type { Health, StatusModel, StatusRow } from "../../../lib/ui/status-container.ts";
 import type { ScryptRestClient } from "../../scrypt/rest-client.ts";
 import type { ParaRaidClient, Session } from "../../para-raid/client.ts";
+import { jobsContainer, type JobsDeps } from "../jobs.ts";
 
 export interface SupOpts {
   host: string; // "<env label> · <machine hostname>", same string /ping shows
@@ -32,16 +33,22 @@ export function buildSupCommand(
   rest: ScryptRestClient,
   paraRaid: ParaRaidClient | undefined,
   opts: SupOpts,
+  jobs: JobsDeps = { paraRaid, rituals: () => null },
 ): LoadedCommand {
   return {
     data: withOwnerGate(
       new SlashCommandBuilder()
         .setName("sup")
         .setDescription("SUP stack operations")
-        .addSubcommand((sc) => sc.setName("status").setDescription("Health of scrypt, uxie, and para-raid")),
+        .addSubcommand((sc) => sc.setName("status").setDescription("Health of scrypt, uxie, and para-raid"))
+        .addSubcommand((sc) => sc.setName("jobs").setDescription("Open sessions, missed jobs and what runs next")),
     ),
     async execute(i, ctx) {
       const sub = i.options.getSubcommand();
+      if (sub === "jobs") {
+        await i.editReply({ flags: MessageFlags.IsComponentsV2, components: [await jobsContainer(jobs)] });
+        return;
+      }
       if (sub !== "status") throw new ConfigError("sup", `unknown subcommand: ${sub}`);
 
       // scrypt: bounded REST probe (degrades, never throws).
