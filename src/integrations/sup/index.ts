@@ -9,13 +9,22 @@ import { buildCommandCollection, type LoadedCommand } from "../../bot/command-lo
 import type { Env } from "../../lib/env.ts";
 import type { ScryptRestClient } from "../scrypt/rest-client.ts";
 import type { ParaRaidClient } from "../para-raid/client.ts";
+import type { ComponentHandler } from "../../bot/interaction-router.ts";
 import { buildSupCommand } from "./commands/sup.ts";
+import { buildJobsHandler, type JobsDeps } from "./jobs.ts";
 
 export function buildSupModule(
   env: Env,
   rest: ScryptRestClient,
   paraRaid: ParaRaidClient | undefined,
-): { commands: Collection<string, LoadedCommand> } {
+  rituals: JobsDeps["rituals"] = () => null,
+): { commands: Collection<string, LoadedCommand>; components: Collection<string, ComponentHandler>; jobs: JobsDeps } {
   const opts = { host: `${env.UXIE_ENV} · ${hostname()}` };
-  return { commands: buildCommandCollection([buildSupCommand(rest, paraRaid, opts)]) };
+  const jobs: JobsDeps = { paraRaid, rituals };
+  const handler = buildJobsHandler(jobs);
+  return {
+    commands: buildCommandCollection([buildSupCommand(rest, paraRaid, opts, jobs)]),
+    components: new Collection([[handler.namespace, handler]]),
+    jobs,
+  };
 }

@@ -9,6 +9,7 @@ import { log } from "../../lib/log.ts";
 import { utcToday } from "../scrypt/rest-client.ts";
 import type { ScryptRestClient } from "../scrypt/rest-client.ts";
 import type { ParaRaidClient } from "../para-raid/client.ts";
+import { memoryRitualState, type RitualKind, type RitualState } from "./ritual-state.ts";
 
 export interface RitualChannel {
   send(content: string): Promise<unknown>;
@@ -18,6 +19,20 @@ export interface RitualDeps {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   now?: () => Date; // injectable clock for tests
+  state?: RitualState; // when each ritual last ran; in memory unless given
+}
+export interface RitualSlot {
+  kind: RitualKind;
+  at: Date;
+}
+export interface JournalRituals {
+  stop(): void;
+  /** Rituals whose latest due time passed without a run. Only the latest one counts. */
+  missed(): RitualSlot[];
+  next(): RitualSlot[];
+  /** Run a missed ritual now; no-op when it isn't missed (any more). Throws when it fails. */
+  run(kind: RitualKind): Promise<void>;
+  skip(kind: RitualKind): void;
 }
 export interface RitualConfig {
   morningUtc: string; // "HH:MM"
@@ -37,6 +52,14 @@ export function msUntilNextUtc(hhmm: string, now: Date): number {
   let ms = target.getTime() - now.getTime();
   if (ms <= 0) ms += DAY_MS;
   return ms;
+}
+
+/** The latest due time of a ritual at or before `now`. */
+export function lastSlot(kind: RitualKind, cfg: RitualConfig, now: Date): Date {
+  const hhmm = kind === "evening" ? cfg.eveningUtc : cfg.morningUtc;
+  const slot = new Date(now.getTime() + msUntilNextUtc(hhmm, now) - DAY_MS);
+  while (kind === "weekly" && slot.getUTCDay() !== cfg.weeklyDigestUtcDay) slot.setUTCDate(slot.getUTCDate() - 1);
+  return slot;
 }
 
 // YYYY-MM-DD (UTC) shifted by `delta` days — pure date math on the day key.
@@ -65,21 +88,40 @@ export function startJournalRituals(
   channel: RitualChannel,
   cfg: RitualConfig,
   deps: RitualDeps = {},
-): { stop(): void } {
+): JournalRituals {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const now = deps.now ?? (() => new Date());
+  const state = deps.state ?? memoryRitualState();
+  const kinds: RitualKind[] = paraRaid ? ["morning", "evening", "weekly"] : ["morning", "evening"];
+  const running = new Set<RitualKind>();
+  const done = (kind: RitualKind) => state.set(kind, now().toISOString());
+  // First start: nothing was missed before uxie knew about the ritual.
+  for (const kind of kinds) if (!state.get(kind)) done(kind);
 
   let timer: unknown = null;
   let stopped = false;
 
-  // Wrap a ritual so a fetch/send fault warns and dies here — never escapes the timer, never
-  // stops the chain.
-  async function safe(ritual: string, fn: () => Promise<void>): Promise<void> {
+  // A ritual that fails is not marked done, so it shows up as missed.
+  async function runNow(kind: RitualKind, fn: () => Promise<void>): Promise<void> {
+    running.add(kind);
     try {
       await fn();
+      done(kind);
+    } finally {
+      running.delete(kind);
+    }
+  }
+
+  // Wrap a ritual so a fetch/send fault warns and dies here — never escapes the timer, never
+  // stops the chain.
+  async function safe(kind: RitualKind, fn: () => Promise<void>): Promise<boolean> {
+    try {
+      await runNow(kind, fn);
+      return true;
     } catch (err) {
-      log.warn("journal ritual failed", { ritual, err });
+      log.warn("journal ritual failed", { ritual: kind, err });
+      return false;
     }
   }
 
@@ -94,9 +136,13 @@ export function startJournalRituals(
     for (const r of bundle.related.slice(0, 3)) lines.push(`• ${r.title}`);
     lines.push(`🔥 streak: ${streakEndingYesterday(cal, today)} days`);
     await channel.send(lines.join("\n"));
+  }
 
-    // Weekly digest rides the morning ritual, but in its own wrapper so a para-raid fault can't
-    // take down the briefing that already posted.
+  // Weekly digest rides the morning ritual, but in its own wrapper so a para-raid fault can't
+  // take down the briefing that already posted.
+  async function onMorning(): Promise<void> {
+    if (!(await safe("morning", runMorning))) return;
+    const today = utcToday(now());
     if (paraRaid && new Date(`${today}T00:00:00Z`).getUTCDay() === cfg.weeklyDigestUtcDay) {
       await safe("weekly", () => runWeeklyDigest(today));
     }
@@ -121,7 +167,14 @@ export function startJournalRituals(
       "itself is fine; the operator can redirect).",
       "Then reply in ≤15 lines: highlights, recurring themes, loose threads.",
     ].join("\n");
-    await paraRaid!.openSession({ adapter_ref: thread.id, bundle_name: cfg.bundle, prompt });
+    const res = await paraRaid!.openSession({ adapter_ref: thread.id, bundle_name: cfg.bundle, prompt });
+    if (res.status >= 300) throw new Error(`open_session failed (${res.status})`);
+  }
+
+  function missed(): RitualSlot[] {
+    return kinds
+      .map((kind) => ({ kind, at: lastSlot(kind, cfg, now()) }))
+      .filter(({ kind, at }) => !running.has(kind) && state.get(kind)! < at.toISOString());
   }
 
   // Next ritual = whichever of morning/evening is sooner (ties → morning). Both are strictly in
@@ -137,9 +190,8 @@ export function startJournalRituals(
     const { kind, ms } = nextRitual();
     timer = setTimer(() => {
       timer = null;
-      const run = kind === "morning" ? runMorning : runEvening;
       // setTimeout-chain: recompute ms-until-next and reschedule after each ritual completes.
-      void safe(kind, run).finally(schedule);
+      void (kind === "morning" ? onMorning() : safe("evening", runEvening)).finally(schedule);
     }, ms);
   }
 
@@ -152,6 +204,23 @@ export function startJournalRituals(
         clearTimer(timer);
         timer = null;
       }
+    },
+    missed,
+    next: () =>
+      kinds.map((kind) => {
+        const at = lastSlot(kind, cfg, now());
+        at.setUTCDate(at.getUTCDate() + (kind === "weekly" ? 7 : 1));
+        return { kind, at };
+      }),
+    async run(kind) {
+      const slot = missed().find((m) => m.kind === kind);
+      if (!slot) return;
+      // The digest covers the week it was due for; the other two are about the current day.
+      if (kind === "weekly") await runNow(kind, () => runWeeklyDigest(utcToday(slot.at)));
+      else await runNow(kind, kind === "morning" ? runMorning : runEvening);
+    },
+    skip(kind) {
+      if (missed().some((m) => m.kind === kind)) done(kind);
     },
   };
 }

@@ -129,6 +129,10 @@ function sessionRow(over: Partial<Session> = {}): Session {
     updated_at: 2,
     last_turn_at: null,
     recovery_expires_at: null,
+
+    running_since: null,
+
+    queued_turns: 0,
     ...over,
   };
 }

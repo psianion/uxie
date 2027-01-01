@@ -5,7 +5,8 @@
 // Discord.
 import { AttachmentBuilder, ChannelType, DiscordAPIError, RESTJSONErrorCodes, type Client } from "discord.js";
 import type { AnyThreadChannel, MessageReaction } from "discord.js";
-import type { ParaRaidClient, Session } from "./client.ts";
+import type { ParaRaidClient, Session, WorkerInfo } from "./client.ts";
+import { killNoticeRow } from "../sup/jobs.ts";
 import type { SessionCache } from "./sessions.ts";
 import type { ParaRaidEvent } from "./receiver.ts";
 import { log } from "../../lib/log.ts";
@@ -37,7 +38,10 @@ export function createEventHandler(deps: EventDeps): (evt: ParaRaidEvent) => Pro
 async function handleEvent(evt: ParaRaidEvent, deps: EventDeps): Promise<void> {
   switch (evt.eventType) {
     case "session_live":
-      await notifySession(evt, deps, "session live");
+      if (!(await notifyWorker(evt, deps, "session live"))) await notifySession(evt, deps, "session live");
+      return;
+    case "session_resumed": // the daemon may be back on something else than the session started with
+      await notifyWorker(evt, deps, "session resumed");
       return;
     case "turn_replied":
       await handleTurnReplied(evt, deps);
@@ -143,6 +147,18 @@ async function notifySession(evt: ParaRaidEvent, deps: EventDeps, message: strin
   const threadId = await threadIdFor(evt, deps);
   if (!threadId) return;
   await postText(deps, threadId, evt.sessionId, message);
+}
+
+// The daemon asked for a notice about what this session runs on: post it with a Kill button.
+async function notifyWorker(evt: ParaRaidEvent, deps: EventDeps, message: string): Promise<boolean> {
+  const worker = evt.body.worker as WorkerInfo | undefined;
+  if (!worker?.notify || !evt.sessionId) return false;
+  const threadId = await threadIdFor(evt, deps);
+  if (!threadId) return true;
+  const content = `${message} — running on **${worker.label}**`;
+  const components = [killNoticeRow(evt.sessionId)];
+  await postToThread(deps, threadId, evt.sessionId, (ch) => ch.send({ content, components }));
+  return true;
 }
 
 const LIBRARIAN_REF = /^librarian:/;

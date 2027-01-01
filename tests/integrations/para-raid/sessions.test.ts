@@ -15,6 +15,10 @@ function session(id: string, threadId: string, status: SessionStatus): Session {
     updated_at: 2,
     last_turn_at: null,
     recovery_expires_at: null,
+
+    running_since: null,
+
+    queued_turns: 0,
   };
 }
 

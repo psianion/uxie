@@ -1,7 +1,9 @@
 // Boot. Catch site #3 of 3 (decision 10): top-level process handlers log + exit(1) so
 // Docker restarts the process — uxie is stateless, so a clean restart loses nothing.
 // SIGTERM/SIGINT (decision 16): destroy the gateway connection, then exit(0).
-import { Events } from "discord.js";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { Events, MessageFlags } from "discord.js";
 import { parseEnv, paraRaidEnabled } from "./lib/env.ts";
 import { assertGuildConfig, guildConfig } from "./config/guild.ts";
 import { log, setLogSink } from "./lib/log.ts";
@@ -12,9 +14,12 @@ import { buildScryptModule } from "./integrations/scrypt/index.ts";
 import { buildCommandRegistry, buildMessageCommandRegistry } from "./bot/command-registry.ts";
 import { buildOnboardingModule } from "./integrations/onboarding/index.ts";
 import { buildParaRaidModule, startParaRaidRuntime } from "./integrations/para-raid/index.ts";
+import { buildSupModule } from "./integrations/sup/index.ts";
+import { jobsContainer } from "./integrations/sup/jobs.ts";
 import { startWatchdog } from "./integrations/sup/watchdog.ts";
 import { startJournalMirror } from "./integrations/journal/capture.ts";
 import { startJournalRituals } from "./integrations/journal/rituals.ts";
+import { fileRitualState } from "./integrations/journal/ritual-state.ts";
 
 // Active Discord log sink (set at ClientReady when guildConfig.logChannelId is configured). The
 // crash handlers flush it best-effort before exit so the last warn/error reaches the channel.
@@ -59,7 +64,9 @@ const client = createDiscordClient(relayEnabled || journalMirrorOn);
 // reasoning for para-raid: build once, share with both the registry and the runtime below.
 const scrypt = buildScryptModule(env);
 const paraRaid = relayEnabled ? buildParaRaidModule(env) : undefined;
-const allCommands = buildCommandRegistry(env, scrypt, paraRaid);
+let journalRituals: ReturnType<typeof startJournalRituals> | null = null; // started at ready
+const sup = buildSupModule(env, scrypt.rest, paraRaid?.client, () => journalRituals);
+const allCommands = buildCommandRegistry(env, scrypt, paraRaid, sup);
 // Message context-menu commands: Save to Scrypt, plus Triage when para-raid and its channel are set.
 const messageCommands = buildMessageCommandRegistry(env, scrypt, paraRaid);
 // Registers GuildMemberAdd (guest-role assignment) + the ready-time #welcome reconcile, and
@@ -77,7 +84,6 @@ const journalMirror = journalMirrorOn
       ownerId: env.DISCORD_OWNER_ID,
     })
   : undefined;
-let journalRituals: ReturnType<typeof startJournalRituals> | null = null;
 
 // SUP watchdog: probes scrypt/para-raid every 5 min and logs down/recovered transitions at
 // warn/notice, which the sink below mirrors to the logs channel. Started at ready so the sink
@@ -118,8 +124,15 @@ client.once(Events.ClientReady, async (c) => {
           paraRaid?.client,
           { send: (content) => ch.send(content), createThread: (o) => ch.threads.create(o) },
           { ...guildConfig.journalRituals, bundle: guildConfig.triageBundle || undefined },
+          { state: fileRitualState(join(homedir(), ".local", "state", "uxie", "rituals.json")) },
         );
-        log.info("journal rituals started", { channelId: guildConfig.journalChannelId });
+        const missed = journalRituals.missed().map((m) => m.kind);
+        log.info("journal rituals started", { channelId: guildConfig.journalChannelId, missed });
+        if (missed.length > 0) {
+          await ch
+            .send({ flags: MessageFlags.IsComponentsV2, components: [await jobsContainer(sup.jobs)] })
+            .catch((err: unknown) => log.warn("missed rituals not posted", { err }));
+        }
       } else {
         log.error("journal channel not usable — rituals off", { channelId: guildConfig.journalChannelId });
       }
@@ -131,7 +144,7 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.InteractionCreate, async (i) => {
   await handleInteraction(i, allCommands, env.DISCORD_OWNER_ID, {
-    components: scrypt.components,
+    components: scrypt.components.concat(sup.components),
     devGuildId: env.DISCORD_DEV_GUILD_ID,
     onboarding,
     messageCommands,

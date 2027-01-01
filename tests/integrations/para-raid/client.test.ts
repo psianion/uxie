@@ -132,6 +132,10 @@ describe("ParaRaidClient — GET /v1/sessions", () => {
       updated_at: 2,
       last_turn_at: null,
       recovery_expires_at: null,
+
+      running_since: null,
+
+      queued_turns: 0,
     };
     const { restore } = withFetch(() => ok({ sessions: [session], next_cursor: null }));
     try {
