@@ -142,7 +142,7 @@ export class ScryptRestClient {
       method: "POST",
       timeoutMs: WRITE_TIMEOUT_MS,
       clientTag,
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, client_tag: clientTag }),
     });
     return this.parse(JournalDayBundle, data);
   }

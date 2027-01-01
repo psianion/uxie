@@ -337,7 +337,7 @@ describe("captureSlug", () => {
 });
 
 describe("ScryptRestClient.journalEntry", () => {
-  test("POSTs {body} to /api/journal/<utc-today>/entries and returns the day bundle", async () => {
+  test("POSTs {body, client_tag} to /api/journal/<utc-today>/entries and returns the day bundle", async () => {
     let url = "";
     let init: RequestInit | undefined;
     const restore = withFetch(async (u, i) => {
@@ -350,7 +350,7 @@ describe("ScryptRestClient.journalEntry", () => {
       const today = new Date().toISOString().slice(0, 10);
       expect(url).toBe(`http://scrypt:3000/api/journal/${today}/entries`);
       expect(init?.method).toBe("POST");
-      expect(JSON.parse(String(init?.body))).toEqual({ body: "hello" });
+      expect(JSON.parse(String(init?.body))).toEqual({ body: "hello", client_tag: "uxie-7" });
       const headers = init?.headers as Record<string, string>;
       expect(headers["X-Correlation-Id"]).toBe("uxie-7");
       expect(bundle.entries[0]!.id).toBe("2026-07-16T09:30:00.000Z");
