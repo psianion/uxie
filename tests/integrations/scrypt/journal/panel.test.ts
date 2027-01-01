@@ -56,12 +56,12 @@ describe("journalDayModel", () => {
     expect(m.footer).toContain("+3 more");
   });
 
-  test("done-status tasks are struck through; related shows top 3", () => {
+  test("closed tasks are struck through; related shows top 3", () => {
     const m = journalDayModel(
       bundle({
         tasks_due: [
           { title: "open one", status: "open" },
-          { title: "shipped", status: "done" },
+          { title: "shipped", status: "closed" },
         ],
         related: [
           { path: "a", title: "A", score: 3 },

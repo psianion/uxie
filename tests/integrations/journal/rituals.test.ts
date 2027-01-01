@@ -95,7 +95,7 @@ describe("morning ritual", () => {
         entries: [],
         tasks_due: [
           { title: "ship rituals", status: "open" },
-          { title: "read watchdog", status: "done" },
+          { title: "read watchdog", status: "closed" },
         ],
         related: [{ path: "a.md", title: "Related One", score: 1 }],
       })),
