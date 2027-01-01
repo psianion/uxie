@@ -15,8 +15,9 @@ const TITLE_MAX = 80;
 export function titleFrom(text: string): string {
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
   const line = lines.find((l) => /[\p{L}\p{N}]/u.test(l) && !l.startsWith("```")) ?? lines[0] ?? "capture";
-  const collapsed = line.replace(/\s+/g, " ");
-  return collapsed.length > TITLE_MAX ? `${collapsed.slice(0, TITLE_MAX - 1)}…` : collapsed;
+  // Counted in whole characters: scrypt cannot index a title that ends in half an emoji.
+  const chars = [...line.replace(/\s+/g, " ")];
+  return chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX - 1).join("")}…` : chars.join("");
 }
 
 export function buildCaptureCommand(rest: ScryptRestClient): LoadedCommand {
