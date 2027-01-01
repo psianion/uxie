@@ -41,21 +41,22 @@ const WRITE_TIMEOUT_MS = 5000;
 // command must beat Discord's 3s initial-response window — cap the fetch at 2.5s.
 const SEARCH_TIMEOUT_MS = 2500;
 
-// Capture slug: UTC date-time stamp + slugified title, matching scrypt's own dated-note
-// convention (destinationFor "thought"). The stamp makes accidental same-title overwrites
-// structurally near-impossible (create_note is create-or-replace); retry idempotency comes
-// from client_tag, not the path. Fits scrypt's SLUG_RE (lowercase a-z0-9, single hyphens)
-// and its 40-char slug cap: 15 (stamp) + 1 + 24 (title part) = 40.
-export function captureSlug(title: string, now: Date = new Date()): string {
+// Capture slug: UTC date-time stamp + slugified title + a short hash of the client tag. The
+// hash keeps every capture on its own path: create_note is create-or-replace, so two captures
+// that share a minute and a title start would otherwise overwrite each other. Retry idempotency
+// comes from client_tag, not the path. Fits scrypt's SLUG_RE (lowercase a-z0-9, single hyphens)
+// and its 40-char slug cap: 15 (stamp) + 1 + 17 (title part) + 1 + 6 (hash) = 40.
+export function captureSlug(title: string, clientTag: string, now: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())}-${p(now.getUTCHours())}${p(now.getUTCMinutes())}`;
   const base = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 24)
+    .slice(0, 17)
     .replace(/-+$/, "");
-  return base ? `${stamp}-${base}` : stamp;
+  const unique = Bun.hash(clientTag).toString(36).padStart(6, "0").slice(-6);
+  return base ? `${stamp}-${base}-${unique}` : `${stamp}-${unique}`;
 }
 
 // UTC day key, matching scrypt's todayKey().
@@ -95,7 +96,7 @@ export class ScryptRestClient {
    * path segments (create_note validates); doc_type "other" = unclassified capture.
    */
   async createNote(input: { title: string; content: string; clientTag: string }): Promise<{ path: string }> {
-    const slug = captureSlug(input.title);
+    const slug = captureSlug(input.title, input.clientTag);
     const path = `projects/_inbox/other/${slug}.md`;
     const content = [
       "---",

@@ -225,7 +225,7 @@ describe("ScryptRestClient.createNote (MCP create_note)", () => {
       expect(body.params.arguments.client_tag).toBe("uxie-42");
       // path: projects/_inbox/other/<utc stamp>-<slug>.md — the unintegrated-inbox convention
       expect(body.params.arguments.path).toMatch(
-        /^projects\/_inbox\/other\/\d{4}-\d{2}-\d{2}-\d{4}-hello-world\.md$/,
+        /^projects\/_inbox\/other\/\d{4}-\d{2}-\d{2}-\d{4}-hello-world-[a-z0-9]{6}\.md$/,
       );
       // frontmatter must mirror the path segments (create_note validates project/doc_type/slug)
       expect(body.params.arguments.content).toContain("project: _inbox");
@@ -308,21 +308,31 @@ describe("ScryptRestClient.createNote (MCP create_note)", () => {
 describe("captureSlug", () => {
   const at = new Date("2026-07-16T09:30:00Z");
 
-  test("utc stamp + slugified title, scrypt SLUG_RE-safe, <=40 chars", () => {
-    const s = captureSlug("Hello, World — again!", at);
-    expect(s).toBe("2026-07-16-0930-hello-world-again");
+  test("utc stamp + slugified title + tag hash, scrypt SLUG_RE-safe, <=40 chars", () => {
+    const s = captureSlug("Hello, World — again!", "uxie-1", at);
+    expect(s).toMatch(/^2026-07-16-0930-hello-world-again-[a-z0-9]{6}$/);
     expect(s).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     expect(s.length).toBeLessThanOrEqual(40);
   });
 
   test("caps long titles at 40 chars without a trailing hyphen", () => {
-    const s = captureSlug("a very long capture title that keeps going and going", at);
+    const s = captureSlug("a very long capture title that keeps going and going", "uxie-1", at);
     expect(s.length).toBeLessThanOrEqual(40);
     expect(s).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
   });
 
-  test("falls back to the stamp alone when the title has no slug characters", () => {
-    expect(captureSlug("!!!", at)).toBe("2026-07-16-0930");
+  test("falls back to the stamp + tag hash when the title has no slug characters", () => {
+    expect(captureSlug("!!!", "uxie-1", at)).toMatch(/^2026-07-16-0930-[a-z0-9]{6}$/);
+  });
+
+  test("captures in the same minute never share a slug", () => {
+    for (const [a, b] of [
+      ["same title", "same title"],
+      ["Meeting notes for the project alpha", "Meeting notes for the project beta"],
+      ["नमस्ते", "こんにちは"],
+    ] as const) {
+      expect(captureSlug(a, "uxie-1", at)).not.toBe(captureSlug(b, "uxie-2", at));
+    }
   });
 });
 
