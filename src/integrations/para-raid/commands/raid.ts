@@ -14,7 +14,9 @@ import type { SessionCache } from "../sessions.ts";
 const THREAD_NAME_MAX = 80;
 const MESSAGE_MAX = 2000; // Discord's message content limit
 
-export function buildRaidCommand(api: ParaRaidClient, sessions: SessionCache): LoadedCommand {
+const NO_BUNDLE = "none";
+
+export function buildRaidCommand(api: ParaRaidClient, sessions: SessionCache, defaultBundle?: string): LoadedCommand {
   return {
     data: withOwnerGate(
       new SlashCommandBuilder()
@@ -27,7 +29,13 @@ export function buildRaidCommand(api: ParaRaidClient, sessions: SessionCache): L
             .addStringOption((o) =>
               o.setName("prompt").setDescription("Initial prompt").setRequired(true),
             )
-            .addStringOption((o) => o.setName("bundle").setDescription("MCP bundle name")),
+            .addStringOption((o) =>
+              o
+                .setName("bundle")
+                .setDescription(
+                  defaultBundle ? `MCP bundle name (default: ${defaultBundle}; "${NO_BUNDLE}" for no bundle)` : "MCP bundle name",
+                ),
+            ),
         )
         .addSubcommand((s) => s.setName("status").setDescription("List para-raid sessions"))
         .addSubcommand((s) =>
@@ -41,7 +49,7 @@ export function buildRaidCommand(api: ParaRaidClient, sessions: SessionCache): L
     ),
     async execute(i) {
       const sub = i.options.getSubcommand(true);
-      if (sub === "open") return openRaid(i, api);
+      if (sub === "open") return openRaid(i, api, defaultBundle);
       if (sub === "status") return statusRaid(i, api);
       if (sub === "close") return closeRaid(i, api, sessions);
       throw new ConfigError("raid_subcommand", `unknown /raid subcommand: ${sub}`);
@@ -49,7 +57,7 @@ export function buildRaidCommand(api: ParaRaidClient, sessions: SessionCache): L
   };
 }
 
-async function openRaid(i: ChatInputCommandInteraction, api: ParaRaidClient): Promise<void> {
+async function openRaid(i: ChatInputCommandInteraction, api: ParaRaidClient, defaultBundle?: string): Promise<void> {
   if (i.channel?.isThread()) {
     throw new ParaRaidError(
       "raid_open_in_thread",
@@ -62,7 +70,8 @@ async function openRaid(i: ChatInputCommandInteraction, api: ParaRaidClient): Pr
   }
 
   const prompt = i.options.getString("prompt", true);
-  const bundle = i.options.getString("bundle") ?? undefined;
+  const chosen = i.options.getString("bundle") ?? defaultBundle;
+  const bundle = chosen === NO_BUNDLE ? undefined : chosen;
   const name = prompt.length > THREAD_NAME_MAX ? `${prompt.slice(0, THREAD_NAME_MAX - 1)}…` : prompt;
 
   const thread = await channel.threads.create({

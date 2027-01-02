@@ -8,6 +8,7 @@
 // shutdown path.
 import { Events, type Client, type Collection } from "discord.js";
 import { buildCommandCollection, type LoadedCommand } from "../../bot/command-loader.ts";
+import { guildConfig } from "../../config/guild.ts";
 import type { Env } from "../../lib/env.ts";
 import { log } from "../../lib/log.ts";
 import { ParaRaidClient } from "./client.ts";
@@ -29,7 +30,7 @@ export interface ParaRaidModule {
 export function buildParaRaidModule(env: Env): ParaRaidModule {
   const client = new ParaRaidClient(env.PARARAID_SOCKET!, env.PARARAID_ADAPTER_TOKEN!);
   const sessions = new SessionCache(client);
-  const commands = buildCommandCollection([buildRaidCommand(client, sessions)]);
+  const commands = buildCommandCollection([buildRaidCommand(client, sessions, guildConfig.triageBundle || undefined)]);
   return { commands, client, sessions };
 }
 

@@ -28,7 +28,7 @@ export const guildConfig = {
   triageChannelId: "",
   // MCP bundle handed to triage sessions (must exist in para-raid's bundle registry so the
   // session can reach scrypt). Empty = open the session with no bundle. The weekly journal
-  // digest session reuses this bundle.
+  // digest session reuses this bundle, and /raid open uses it unless told otherwise.
   triageBundle: "scrypt",
 
   // Journal mirror channel: every owner message here is appended to today's scrypt journal

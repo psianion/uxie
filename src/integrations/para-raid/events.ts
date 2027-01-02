@@ -5,7 +5,7 @@
 // Discord.
 import { AttachmentBuilder, ChannelType, DiscordAPIError, RESTJSONErrorCodes, type Client } from "discord.js";
 import type { AnyThreadChannel, MessageReaction } from "discord.js";
-import type { ParaRaidClient, Session, WorkerInfo } from "./client.ts";
+import type { ParaRaidClient, Session, SessionFile, WorkerInfo } from "./client.ts";
 import { killNoticeRow } from "../sup/jobs.ts";
 import type { SessionCache } from "./sessions.ts";
 import type { ParaRaidEvent } from "./receiver.ts";
@@ -30,6 +30,9 @@ export const PAUSED_HINT = "daemon is paused — run `para-raid resume` on the h
 
 const REPLY_INLINE_MAX = 2000; // Discord's message content limit
 const REPLY_PREVIEW_CHARS = 300;
+// Discord takes 10 attachments per message and 10 MB of them; one slot is kept for reply.md.
+const MAX_FILES = 9;
+const MAX_FILE_BYTES = 9 * 1024 * 1024;
 
 export function createEventHandler(deps: EventDeps): (evt: ParaRaidEvent) => Promise<void> {
   return (evt) => handleEvent(evt, deps);
@@ -87,14 +90,40 @@ async function handleTurnReplied(evt: ParaRaidEvent, deps: EventDeps): Promise<v
   const threadId = await threadIdFor(evt, deps);
   if (!threadId) return;
   const reply = formatReply(evt.body.reply);
+  const { files, left } = await fetchFiles(evt, deps);
+  const note = left.length > 0 ? `\n-# not attached: ${left.join(", ")}`.slice(0, 500) : "";
 
-  if (reply.length <= REPLY_INLINE_MAX) {
-    await postText(deps, threadId, evt.sessionId, reply);
-    return;
+  let content = reply + note;
+  if (content.length > REPLY_INLINE_MAX) {
+    content = `${reply.slice(0, REPLY_PREVIEW_CHARS)}… (full reply attached)${note}`;
+    files.unshift(new AttachmentBuilder(Buffer.from(reply, "utf-8"), { name: "reply.md" }));
   }
-  const preview = `${reply.slice(0, REPLY_PREVIEW_CHARS)}… (full reply attached)`;
-  const attachment = new AttachmentBuilder(Buffer.from(reply, "utf-8"), { name: "reply.md" });
-  await postToThread(deps, threadId, evt.sessionId, (ch) => ch.send({ content: preview, files: [attachment] }));
+  // One message for the reply and its files, so a redelivered event can't post half of it twice.
+  if (files.length === 0) await postText(deps, threadId, evt.sessionId, content);
+  else await postToThread(deps, threadId, evt.sessionId, (ch) => ch.send({ content, files }));
+}
+
+// The files this turn made, as attachments. Ones that don't fit or can't be read are named instead:
+// the reply matters more than its files.
+async function fetchFiles(evt: ParaRaidEvent, deps: EventDeps): Promise<{ files: AttachmentBuilder[]; left: string[] }> {
+  const files: AttachmentBuilder[] = [];
+  const left: string[] = [];
+  let bytes = 0;
+  for (const f of (evt.body.files as SessionFile[] | undefined) ?? []) {
+    if (files.length === MAX_FILES || bytes + f.size > MAX_FILE_BYTES) {
+      left.push(f.path);
+      continue;
+    }
+    try {
+      const data = await deps.api.sessionFile(evt.sessionId!, f.path);
+      files.push(new AttachmentBuilder(data, { name: f.path.replaceAll("/", "_") }));
+      bytes += data.length;
+    } catch (err) {
+      log.warn("para-raid session file not fetched", { sessionId: evt.sessionId, path: f.path, err });
+      left.push(f.path);
+    }
+  }
+  return { files, left };
 }
 
 async function handleTurnFailed(evt: ParaRaidEvent, deps: EventDeps): Promise<void> {

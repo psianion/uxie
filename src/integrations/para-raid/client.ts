@@ -30,6 +30,12 @@ export interface WorkerInfo {
   notify: boolean;
 }
 
+// A file a turn made or changed (turn_replied's `files`).
+export interface SessionFile {
+  path: string; // relative to the session's folder
+  size: number;
+}
+
 export interface ApiResult<T> {
   status: number;
   body: T;
@@ -97,6 +103,16 @@ export class ParaRaidClient {
       req,
       120_000,
     );
+  }
+
+  async sessionFile(sessionId: string, path: string): Promise<Buffer> {
+    const res = await fetch(`http://para-raid/v1/sessions/${sessionId}/file?path=${encodeURIComponent(path)}`, {
+      unix: this.socketPath,
+      headers: { Authorization: `Bearer ${this.token}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`session file failed (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   // ponytail: unfiltered, first page only (default limit 50) — max_total_sessions defaults to
