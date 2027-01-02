@@ -123,6 +123,37 @@ describe("turn_replied", () => {
     expect(sent.files[0]).toBeInstanceOf(AttachmentBuilder);
   });
 
+  test("files the turn made are attached to the reply", async () => {
+    const r = rig();
+    const sessionFile = mock(async (_: string, path: string) => {
+      if (path === "gone.md") throw new Error("404");
+      return Buffer.from("hello");
+    });
+    (r.deps.api as any).sessionFile = sessionFile;
+    const files = [
+      { path: "docs/post.md", size: 5 },
+      { path: "gone.md", size: 5 },
+      { path: "huge.bin", size: 50 * 1024 * 1024 },
+    ];
+    await r.handle(evt("turn_replied", { reply: "done", files }));
+    expect(r.thread.send).toHaveBeenCalledTimes(1);
+    const sent = r.thread.send.mock.calls[0][0];
+    expect(sent.content).toBe("done\n-# not attached: gone.md, huge.bin");
+    expect(sent.files.map((f: AttachmentBuilder) => f.name)).toEqual(["docs_post.md"]);
+    expect(sessionFile).not.toHaveBeenCalledWith(SESSION_ID, "huge.bin");
+  });
+
+  test("a long reply and many files stay within Discord's 10 attachments", async () => {
+    const r = rig();
+    (r.deps.api as any).sessionFile = async () => Buffer.from("x");
+    const files = Array.from({ length: 12 }, (_, n) => ({ path: `f${n}.txt`, size: 1 }));
+    await r.handle(evt("turn_replied", { reply: "x".repeat(2001), files }));
+    const sent = r.thread.send.mock.calls[0][0];
+    expect(sent.files).toHaveLength(10);
+    expect(sent.files[0].name).toBe("reply.md");
+    expect(sent.content).toContain("not attached: f9.txt, f10.txt, f11.txt");
+  });
+
   test("a reply of exactly 2000 chars still posts inline", async () => {
     const r = rig();
     const exact = "y".repeat(2000);
