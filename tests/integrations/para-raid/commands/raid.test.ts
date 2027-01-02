@@ -71,6 +71,16 @@ describe("/raid open", () => {
     expect(i.editReply).toHaveBeenCalledWith(`opened <#${i._thread.id}>`);
   });
 
+  test("uses the default bundle unless another one, or none, is asked for", async () => {
+    for (const [asked, sent] of [[null, "scrypt"], ["other", "other"], ["none", undefined]] as const) {
+      const api = fakeApi();
+      const i = fakeInteraction();
+      i.options.getString = (name: string) => (name === "prompt" ? "hi" : asked);
+      await buildRaidCommand(api, fakeSessions(), "scrypt").execute(i, {} as never);
+      expect(api.openSession.mock.calls[0][0].bundle_name).toBe(sent);
+    }
+  });
+
   test("passes the optional bundle through as bundle_name", async () => {
     const i = fakeInteraction();
     i.options.getString = (name: string) => ({ prompt: "fix the bug", bundle: "scrypt" })[name] ?? null;
